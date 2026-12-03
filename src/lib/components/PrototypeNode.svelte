@@ -126,7 +126,13 @@
             <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
             Rendering…
           {:else}
-            <span class="icon-[hugeicons--ai-auto-rotate] text-base" aria-hidden="true"></span>
+            <span
+              class={[
+                image ? 'icon-[hugeicons--ai-auto-rotate]' : 'icon-[hugeicons--sparkles]',
+                'text-base'
+              ]}
+              aria-hidden="true"
+            ></span>
             {image ? 'Regenerate' : 'Generate'}
           {/if}
         </button>

@@ -117,8 +117,16 @@
                   <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
                   Designing tools…
                 {:else}
-                  <span class="icon-[hugeicons--wrench-01] text-base" aria-hidden="true"></span>
-                  {agent?.status === 'done' ? 'Redesign tools' : 'Design tools'}
+                  <span
+                    class={[
+                      fabResults.tools(partId)
+                        ? 'icon-[hugeicons--ai-auto-rotate]'
+                        : 'icon-[hugeicons--sparkles]',
+                      'text-base'
+                    ]}
+                    aria-hidden="true"
+                  ></span>
+                  {fabResults.tools(partId) ? 'Redesign tools' : 'Design tools'}
                 {/if}
               </button>
               <button
