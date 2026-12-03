@@ -63,12 +63,12 @@
 
 <div
   class={[
-    'card overflow-hidden bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20',
+    'card overflow-hidden bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary',
     agent?.status === 'error' ? 'border-error/60' : 'border-base-content/20'
   ]}
 >
   <button
-    class="relative block cursor-pointer"
+    class="relative block cursor-pointer outline-hidden"
     title={`Tools for ${part?.name ?? partId}`}
     aria-label={`Open tools for ${part?.name ?? partId}`}
     onclick={() => {
