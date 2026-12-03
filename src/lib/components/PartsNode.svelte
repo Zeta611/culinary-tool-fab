@@ -139,7 +139,9 @@
       {@render placeholder('size-40 rounded-none')}
     {/if}
     {#if running}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60">
+      <span
+        class="absolute inset-0 grid place-items-center bg-base-100/60 transition-opacity duration-200 starting:opacity-0"
+      >
         <span class="loading loading-md loading-spinner"></span>
       </span>
     {/if}

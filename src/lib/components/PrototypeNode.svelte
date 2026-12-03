@@ -46,9 +46,15 @@
       <span class="absolute top-2 left-2 badge badge-sm badge-neutral">Out of date</span>
     {/if}
     {#if busy}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60">
-        <span class={['loading', agent.status === 'queued' ? 'loading-dots' : 'loading-spinner']}
-        ></span>
+      <span
+        class="absolute inset-0 grid place-items-center bg-base-100/60 transition-opacity duration-200 starting:opacity-0"
+      >
+        {#if agent.status === 'queued'}
+          <span class="icon-[hugeicons--hourglass] text-2xl text-base-content/60" title="Queued"
+          ></span>
+        {:else}
+          <span class="loading loading-spinner"></span>
+        {/if}
       </span>
     {/if}
   </button>
@@ -73,7 +79,12 @@
 
       {#if busy}
         <div class="flex items-center gap-2 text-xs text-base-content/60">
-          <span class="loading loading-xs loading-dots" aria-hidden="true"></span>
+          <span
+            class={agent.status === 'queued'
+              ? 'icon-[hugeicons--hourglass]'
+              : 'loading loading-xs loading-dots'}
+            aria-hidden="true"
+          ></span>
           {agent.status === 'queued' ? 'Queued…' : agent.phase}
         </div>
       {/if}
