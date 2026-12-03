@@ -80,7 +80,7 @@
         {/if}
 
         <button
-          class="btn w-full btn-primary btn-sm"
+          class={['btn w-full btn-sm', !imageURL && 'btn-primary']}
           disabled={!canGenerateImagePreview()}
           onclick={() => {
             generatePromise = generateImagePreview();

@@ -47,7 +47,7 @@
 
 {#snippet generate()}
   <button
-    class="btn w-full btn-primary btn-sm"
+    class={['btn w-full btn-sm', fresh && 'btn-primary']}
     disabled={!canRunTools(partId)}
     onclick={() => runToolAgent(partId)}
   >
@@ -114,7 +114,7 @@
         {@render generate()}
       {:else}
         <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
+          <div class="flex min-h-0 flex-col gap-4">
             {#if objects && open}
               <ModelViewer {objects} class="aspect-[4/3] w-full" />
             {:else}
@@ -128,9 +128,11 @@
                 </ul>
               </div>
             {/if}
+          </div>
 
+          <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
             {#if result}
-              <ul class="list rounded-box border border-base-content/10">
+              <ul class="list shrink-0 rounded-box border border-base-content/10">
                 {#each result.run.tools as t (t.id)}
                   <li class="list-row items-center py-2">
                     <span class="badge badge-sm">{t.kind.replace('_', ' ')}</span>
@@ -180,9 +182,6 @@
                 {/if}
               </ul>
             {/if}
-          </div>
-
-          <div class="flex min-h-0 flex-col gap-4">
             {@render generate()}
             {#if agent}
               <AgentLog
