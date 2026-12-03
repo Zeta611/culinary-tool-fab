@@ -8,13 +8,16 @@
 
   let dialog: HTMLDialogElement;
   let viewport: EditViewport | undefined = $state();
-  let request = $state('');
+  /** what the chef asked the AI, per part: a request is about the part it was typed for */
+  const requests: Record<string, string> = $state({});
   /** the issue the chef is pointing at in the list: its pieces turn red in the view */
   let focusedIssue: number | null = $state(null);
 
   $effect(() => {
-    if (editor.open && !dialog.open) dialog.showModal();
-    else if (!editor.open && dialog.open) dialog.close();
+    if (editor.open && !dialog.open) {
+      for (const id in requests) delete requests[id];
+      dialog.showModal();
+    } else if (!editor.open && dialog.open) dialog.close();
   });
 
   const run = $derived(editor.run);
@@ -51,6 +54,7 @@
     new Set(focusedIssue == null ? [] : (run?.issueRefs[focusedIssue] ?? []).map(pieceKey))
   );
   const nameOf = (p: PartResult) => editor.edit(p.id).name ?? p.name;
+  const aiPart = $derived(run?.parts.find((p) => p.id === editor.aiPart));
 
   /** A piece as the chef knows it: its part's name, and which piece when there are several. */
   function pieceName(key: string) {
@@ -181,6 +185,15 @@
     editor.selected = ref;
   }
 
+  const canAsk = (id: string) =>
+    !!requests[id]?.trim() && !editor.aiBusy && !editor.toolsBusy(id) && !editor.error;
+
+  async function ask(id: string) {
+    if (!canAsk(id)) return;
+    await editor.askAI(id, requests[id]);
+    if (editor.ai.status === 'done' && editor.aiPart === id) requests[id] = '';
+  }
+
   function cancel() {
     if (editor.dirty && !confirm('Discard your changes to the dish?')) return;
     editor.stopAI();
@@ -276,7 +289,19 @@
       >
         <span class="icon-[hugeicons--center-focus] text-base" aria-hidden="true"></span>
       </button>
-      {#if run}
+      {#if editor.aiBusy && aiPart}
+        <!-- everything is locked while the AI works: say why, wherever the chef is looking -->
+        <span class="flex min-w-0 items-center gap-1 text-xs text-base-content/60">
+          <span class="loading loading-xs loading-dots" aria-hidden="true"></span>
+          <span class="shrink-0">AI is changing</span>
+          <button
+            class="link truncate link-hover"
+            onclick={() => select({ partId: aiPart.id, instance: 0 })}
+          >
+            {nameOf(aiPart)}
+          </button>
+        </span>
+      {:else if run}
         <!-- A re-check usually takes ~300 ms: the last verdict holds still, and only a slow
            check (over 500 ms) dims it and shows the spinner. -->
         <span
@@ -292,7 +317,7 @@
             : 'Makeable'}
         </span>
       {/if}
-      {#if editor.checking}
+      {#if editor.checking && !editor.aiBusy}
         <span
           class="loading loading-xs loading-spinner text-base-content/60 transition-opacity delay-500 duration-150 starting:opacity-0"
           aria-label="Checking"
@@ -618,26 +643,33 @@
             <textarea
               class="textarea w-full textarea-sm"
               rows="3"
-              placeholder="e.g. make the peaks sharper, add a second ridge"
-              bind:value={request}
+              placeholder={editor.aiBusy && editor.aiPart !== id && aiPart
+                ? `Available when the AI has finished ${nameOf(aiPart)}`
+                : 'e.g. make the peaks sharper, add a second ridge'}
+              value={requests[id] ?? ''}
+              oninput={(e) => (requests[id] = e.currentTarget.value)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  ask(id);
+                }
+              }}
+              aria-label={`Ask AI to change ${nameOf(part)}`}
               disabled={editor.aiBusy}></textarea>
             {#if editor.aiBusy && editor.aiPart === id}
               <button class="btn btn-sm" onclick={() => editor.stopAI()}>Stop</button>
             {:else}
               <button
                 class="btn btn-primary btn-sm"
-                disabled={!request.trim() || editor.aiBusy || shapeLocked || !!editor.error}
-                onclick={async () => {
-                  await editor.askAI(id, request);
-                  if (editor.ai.status === 'done') request = '';
-                }}
+                disabled={!canAsk(id)}
+                title={`Change with AI (${shortcut('Enter')})`}
+                onclick={() => ask(id)}
               >
                 <span class="icon-[hugeicons--ai-magic] text-base" aria-hidden="true"></span>
                 Change with AI
               </button>
             {/if}
             {#if editor.aiPart === id && editor.ai.status !== 'idle'}
-              {#if editor.ai.error}<p class="text-xs text-error">{editor.ai.error}</p>{/if}
               <AgentLog agent={editor.ai} runLabel="Patch run" codeLabel="Patch" />
             {/if}
           </section>
