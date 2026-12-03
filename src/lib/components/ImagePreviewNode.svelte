@@ -60,7 +60,7 @@
 
   <dialog bind:this={dialog} class="modal" {@attach portal}>
     <div class="modal-box flex max-w-lg flex-col gap-4">
-      <h3 class="pr-8 text-lg font-semibold">Generated image</h3>
+      <h3 class="pr-8 text-lg font-semibold">Image preview</h3>
       <div class="flex flex-col items-center gap-4">
         {#if imageURL && generatePromise === null}
           {@render previewImage(imageURL, 'aspect-square w-full')}
@@ -76,7 +76,7 @@
             </div>
           {/await}
         {:else}
-          {@render placeholder('aspect-square w-full')}
+          {@render placeholder('aspect-[4/3] w-full')}
         {/if}
 
         <button
