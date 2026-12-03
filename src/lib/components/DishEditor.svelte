@@ -226,7 +226,13 @@
     } else if (mod && e.key.toLowerCase() === 'd' && sel) {
       e.preventDefault();
       editor.duplicate(sel);
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !deleteLocked) {
+    } else if (
+      (e.key === 'Delete' || e.key === 'Backspace') &&
+      sel &&
+      !deleteLocked &&
+      // a focused control (a problem link, a button) is not the piece: the key is not for it
+      !t.closest('button, a[href], summary, [role="button"]')
+    ) {
       e.preventDefault();
       editor.remove(sel);
     } else if (!mod && !e.altKey) {
