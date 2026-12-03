@@ -14,7 +14,7 @@
 
   import AddInputNode from '#lib/components/AddInputNode.svelte';
   import DishEditor from '#lib/components/DishEditor.svelte';
-  import FitViewOnChange from '#lib/components/FitViewOnChange.svelte';
+  import FitViewOnChange, { FIT_PADDING } from '#lib/components/FitViewOnChange.svelte';
   import ImageInputNode from '#lib/components/ImageInputNode.svelte';
   import ImagePreviewNode from '#lib/components/ImagePreviewNode.svelte';
   import PartNode from '#lib/components/PartNode.svelte';
@@ -220,6 +220,7 @@
     {nodeTypes}
     nodeOrigin={[0.5, 0.5]}
     fitView
+    fitViewOptions={{ padding: FIT_PADDING }}
     proOptions={{ hideAttribution: true }}
     class="motion-reduce:[&_.animated_path]:animate-none!"
   >
@@ -244,7 +245,7 @@
       </ul>
     </Panel>
     <Controls />
-    <FitViewOnChange key={fabResults.accepted} />
+    <FitViewOnChange key={fabResults.accepted?.map((p) => p.id).join() ?? ''} />
   </SvelteFlow>
 </div>
 
