@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
+  import { modKey } from '#lib/keys.ts';
+
   interface ImageProps {
     type: 'image';
     handleFileChange(e: Event & { currentTarget: HTMLInputElement }): void;
@@ -31,6 +33,8 @@
   }
 
   let draft = $state('');
+  /** set when the dialog opens: the server cannot know the chef's platform */
+  let mod = $state('⌘');
   const canSave = $derived(draft.trim() !== '');
 
   // fix the exit animation playing inside the node
@@ -41,6 +45,7 @@
 
   export const showModal = () => {
     if (props.type === 'text') draft = props.savedInput;
+    mod = modKey();
     dialog.showModal();
   };
   export const close = () => dialog.close();
@@ -109,7 +114,7 @@
               }
             }}></textarea>
           <span class="self-end text-xs text-base-content/50">
-            <kbd class="kbd kbd-xs">⌘</kbd> <kbd class="kbd kbd-xs">Enter</kbd> to save
+            <kbd class="kbd kbd-xs">{mod}</kbd> <kbd class="kbd kbd-xs">Enter</kbd> to save
           </span>
         </label>
         <div class="modal-action mt-0">
