@@ -160,7 +160,7 @@
         {@render placeholder('aspect-[4/3] w-full')}
         {@render controls()}
       {:else}
-        <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[3fr_2fr]">
+        <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
             {#if objects && open}
               <ModelViewer {objects} class="aspect-[4/3] w-full" />
@@ -170,7 +170,7 @@
 
             {#if fabResults.parts?.issues.length}
               <div role="alert" class="alert alert-soft text-xs alert-warning">
-                <ul class="list-disc pl-4">
+                <ul class="list-disc pl-4 wrap-anywhere">
                   {#each fabResults.parts.issues as issue (issue)}<li>{issue}</li>{/each}
                 </ul>
               </div>
@@ -181,7 +181,7 @@
                 {#each fabResults.parts.parts as p (p.id)}
                   <li class="list-row items-center py-2">
                     <span
-                      class="size-4 rounded-full border border-base-content/20"
+                      class="size-4 shrink-0 rounded-full border border-base-content/20"
                       style:background={p.color}
                     ></span>
                     <div class="list-col-grow text-sm">

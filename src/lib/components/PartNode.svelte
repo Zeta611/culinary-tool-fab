@@ -58,10 +58,10 @@
 
   <dialog bind:this={dialog} class="modal" onclose={() => (open = false)} {@attach portal}>
     <div class="modal-box flex max-h-[90vh] w-11/12 max-w-4xl flex-col gap-4">
-      <h3 class="pr-8 text-lg font-semibold">{part?.name}</h3>
+      <h3 class="pr-8 text-lg font-semibold wrap-anywhere">{part?.name}</h3>
 
       {#if part && objects}
-        <div class="grid min-h-0 gap-4 md:grid-cols-[3fr_2fr]">
+        <div class="grid min-h-0 gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div class="flex flex-col gap-2">
             {#if open}
               <ModelViewer {objects} class="aspect-[4/3] w-full" />
@@ -75,12 +75,12 @@
           </div>
 
           <div class="flex flex-col gap-4 text-sm">
-            <div class="flex items-center gap-2">
+            <div class="flex items-start gap-2">
               <span
-                class="size-4 rounded-full border border-base-content/20"
+                class="mt-0.5 size-4 shrink-0 rounded-full border border-base-content/20"
                 style:background={part.color}
               ></span>
-              {part.material}
+              <span class="min-w-0 wrap-anywhere">{part.material}</span>
             </div>
             <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
               <dt class="text-base-content/60">Size</dt>
