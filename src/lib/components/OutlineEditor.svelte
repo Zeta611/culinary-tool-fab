@@ -86,6 +86,16 @@
   let chosenBrush: number | null = $state(null);
   const brush = $derived(chosenBrush ?? Math.round(Math.max(2, frame.size * 0.2)));
 
+  const sampled = $derived(contours.map(resample));
+  /** the brush would catch the outline here: a press will bend it */
+  const reach = $derived(
+    work !== null ||
+      (pointer !== null &&
+        sampled.some((c) =>
+          c.some(([x, y]) => Math.hypot(x * sx - pointer![0], y * sy - pointer![1]) < brush)
+        ))
+  );
+
   const path = (cs: Pt[][]) =>
     cs
       .map(
@@ -124,7 +134,7 @@
   function pointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
     const p0 = at(e);
-    const base = contours.map(resample);
+    const base = sampled;
     let any = false;
     const weights = base.map((c) =>
       c.map(([x, y]) => {
@@ -165,7 +175,10 @@
   <svg
     bind:this={svg}
     viewBox={`${frame.x0} ${-frame.y1} ${frame.x1 - frame.x0} ${frame.y1 - frame.y0}`}
-    class="aspect-square w-full touch-none rounded-box bg-base-200"
+    class={[
+      'aspect-square w-full touch-none rounded-box bg-base-200',
+      work ? 'cursor-grabbing' : reach && 'cursor-grab'
+    ]}
     role="application"
     aria-label="Outline editor: drag the outline to reshape it"
     onpointerdown={pointerdown}
@@ -207,7 +220,7 @@
         r={brush}
         fill="none"
         stroke="currentColor"
-        class="text-primary"
+        class={reach ? 'text-primary' : 'text-base-content/25'}
         stroke-width={frame.size / 250}
       />
     {/if}

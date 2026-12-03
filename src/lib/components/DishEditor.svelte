@@ -24,6 +24,8 @@
   const visible = $derived(run?.parts.filter((p) => !editor.edit(p.id).removed) ?? []);
   const clampScale = (v: number) => Math.min(5, Math.max(0.2, v));
   const wantScale = (id: string) => editor.edit(id).scale ?? [1, 1, 1];
+  /** the Turn slider while it is being dragged: shown live, committed on release */
+  let turning: number | null = $state(null);
 
   const pieces = $derived<Piece[]>(
     visible.flatMap((p) => {
@@ -36,13 +38,15 @@
       ];
       return editor.instances(p).map((placement, k) => {
         const ref = { partId: p.id, instance: k };
+        const key = pieceKey(ref);
+        const live = turning !== null && editor.selected && pieceKey(editor.selected) === key;
         return {
-          key: pieceKey(ref),
+          key,
           ref,
           mesh: p.mesh,
           color: e.color ?? p.color,
           envelope: p.envelope,
-          placement,
+          placement: live ? { ...placement, rotZ: turning! } : placement,
           stretch
         };
       });
@@ -182,6 +186,7 @@
 
   function select(ref: PieceRef | null) {
     if (ref?.partId !== editor.selected?.partId) editor.outlineLayer = null;
+    turning = null;
     editor.selected = ref;
   }
 
@@ -591,17 +596,24 @@
               </div>
               <div class="flex items-center gap-2">
                 <span class="w-14 text-xs text-base-content/60">Turn</span>
+                <!-- no fill: 0° sits in the middle of this slider -->
                 <input
                   type="range"
-                  class="range flex-1 range-xs"
+                  class="range flex-1 [--range-fill:0] range-xs"
                   min="-180"
                   max="180"
                   step="5"
-                  value={piece.rotZ}
+                  value={turning ?? piece.rotZ}
                   aria-label="Turn (degrees)"
-                  onchange={(e) => setPlacement({ rotZ: num(e) })}
+                  oninput={(e) => (turning = num(e))}
+                  onchange={(e) => {
+                    turning = null;
+                    setPlacement({ rotZ: num(e) });
+                  }}
                 />
-                <span class="w-10 text-right text-xs tabular-nums">{fmt(piece.rotZ)}°</span>
+                <span class="w-10 text-right text-xs tabular-nums">
+                  {fmt(turning ?? piece.rotZ)}°
+                </span>
               </div>
               <div class="flex flex-wrap gap-2">
                 <button class="btn btn-sm" onclick={rest} title="Lower it onto what is underneath">
