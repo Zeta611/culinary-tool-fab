@@ -63,7 +63,7 @@
 
 <div
   class={[
-    'card overflow-hidden bg-base-100 shadow-sm transition-[translate] duration-200 ease-out card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 motion-safe:hover:-translate-y-0.5',
+    'card overflow-hidden bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20',
     agent?.status === 'error' ? 'border-error/60' : 'border-base-content/20'
   ]}
 >
