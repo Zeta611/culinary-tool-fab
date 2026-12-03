@@ -96,14 +96,14 @@ function boundsOf(mesh: MeshData) {
   return b;
 }
 
-function geometryOf(mesh: MeshData): THREE.BufferGeometry {
+export function geometryOf(mesh: MeshData): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
   g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
   return toCreasedNormals(g, (35 * Math.PI) / 180);
 }
 
-function matrixOf(i: Instance): THREE.Matrix4 {
+export function matrixOf(i: Instance): THREE.Matrix4 {
   const rx = new THREE.Matrix4().makeRotationX(THREE.MathUtils.degToRad(i.rotX ?? 0));
   const rz = new THREE.Matrix4().makeRotationZ(THREE.MathUtils.degToRad(i.rotZ ?? 0));
   const t = new THREE.Matrix4().makeTranslation(i.x, i.y, i.z);

@@ -3,6 +3,7 @@
 
   import AgentLog from '#lib/components/AgentLog.svelte';
   import ModelViewer from '#lib/components/ModelViewer.svelte';
+  import { editor } from '#lib/fab/editor.svelte.ts';
   import { download, toSTL } from '#lib/fab/export.ts';
   import {
     acceptPartsScript,
@@ -35,6 +36,21 @@
   }
 
   const fmt = (s: number[]) => s.map((v) => v.toFixed(1)).join(' × ');
+
+  const edited = $derived(
+    Object.keys(fabResults.edits).length > 0 || Object.keys(fabResults.patches).length > 0
+  );
+
+  function regenerate() {
+    if (edited && !confirm('Regenerating starts the parts over and discards your edits. Continue?'))
+      return;
+    void runPartsAgent();
+  }
+
+  function openEditor() {
+    dialog.close();
+    editor.start();
+  }
 </script>
 
 {#snippet placeholder(cls: string)}
@@ -65,11 +81,7 @@
         disabled={running}
       />
     </div>
-    <button
-      class="btn flex-1 btn-primary btn-sm"
-      disabled={!canRunParts()}
-      onclick={() => runPartsAgent()}
-    >
+    <button class="btn flex-1 btn-primary btn-sm" disabled={!canRunParts()} onclick={regenerate}>
       {#if running}
         <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
         Working…
@@ -203,6 +215,10 @@
           <div class="flex min-h-0 flex-col gap-3">
             {@render controls()}
             {#if fabResults.accepted && !running}
+              <button class="btn btn-secondary btn-sm" onclick={openEditor}>
+                <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"></span>
+                Edit dish
+              </button>
               <button
                 class="btn btn-outline btn-sm"
                 disabled={anyToolAgentBusy()}

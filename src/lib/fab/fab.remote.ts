@@ -5,7 +5,7 @@ import * as v from 'valibot';
 import { OPENROUTER_API_KEY } from '$app/env/private';
 import { command } from '$app/server';
 
-import { partsSystemPrompt, toolsSystemPrompt } from './prompts.server.ts';
+import { editSystemPrompt, partsSystemPrompt, toolsSystemPrompt } from './prompts.server.ts';
 
 const FAB_MODEL = 'moonshotai/kimi-k3.1-pro';
 
@@ -32,6 +32,32 @@ const partsTools = {
     inputSchema: jsonSchema<{ summary: string }>({
       type: 'object',
       properties: { summary: { type: 'string', description: 'Parts, materials and scale.' } },
+      required: ['summary']
+    })
+  })
+};
+
+const editTools = {
+  run_part_patch: tool({
+    description:
+      "Run a patch: code appended after the dish script that redefines the one part with K.part. Returns the part's stats and warnings, assembly issues and renders.",
+    inputSchema: jsonSchema<{ code: string; notes?: string }>({
+      type: 'object',
+      properties: {
+        notes: { type: 'string', description: 'What changed in this run and why (1-2 sentences).' },
+        code: { type: 'string', description: 'The full patch.' }
+      },
+      required: ['code']
+    })
+  }),
+  finish_edit: tool({
+    description:
+      'Accept the current patch. Call once the part does what the chef asked and has no warnings.',
+    inputSchema: jsonSchema<{ summary: string }>({
+      type: 'object',
+      properties: {
+        summary: { type: 'string', description: 'What you changed, for the chef, in plain words.' }
+      },
       required: ['summary']
     })
   })
@@ -79,8 +105,11 @@ const toolsTools = {
   })
 };
 
+const SYSTEM = { parts: partsSystemPrompt, tools: toolsSystemPrompt, edit: editSystemPrompt };
+const TOOLS = { parts: partsTools, tools: toolsTools, edit: editTools };
+
 const stepSchema = v.object({
-  stage: v.picklist(['parts', 'tools']),
+  stage: v.picklist(['parts', 'tools', 'edit']),
   mode: v.picklist(['full', '2.5d']),
   messages: v.array(v.any())
 });
@@ -102,9 +131,9 @@ export const fabAgentStep = command(stepSchema, async ({ stage, mode, messages }
   const started = Date.now();
   const result = await generateText({
     model: openrouter(FAB_MODEL, { usage: { include: true } }),
-    system: stage === 'parts' ? partsSystemPrompt(mode) : toolsSystemPrompt(mode),
+    system: SYSTEM[stage](mode),
     messages: toFileParts(messages),
-    tools: stage === 'parts' ? partsTools : toolsTools
+    tools: TOOLS[stage]
   });
 
   const { usage } = (result.finalStep.providerMetadata?.openrouter ?? {}) as {

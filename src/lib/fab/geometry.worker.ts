@@ -5,11 +5,11 @@ import Module from 'manifold-3d';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 
 import { buildTools, runPartsScript } from './kernel.ts';
-import type { FabMode, MeshData, PartsRun, ToolSpec, ToolsRun } from './types.ts';
+import type { MeshData, PartsRun, PartsSource, ToolSpec, ToolsRun } from './types.ts';
 
 export type GeometryJob =
-  | { type: 'parts'; code: string; mode: FabMode }
-  | { type: 'tools'; code: string; mode: FabMode; specs: ToolSpec[]; only?: string };
+  | { type: 'parts'; src: PartsSource }
+  | { type: 'tools'; src: PartsSource; specs: ToolSpec[]; only?: string };
 
 function transferables(meshes: MeshData[]): Transferable[] {
   return meshes.flatMap((m) => [m.positions.buffer, m.indices.buffer]);
@@ -25,7 +25,7 @@ self.onmessage = async (e: MessageEvent<GeometryJob>) => {
     for (const k of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts']) {
       g[k] = undefined;
     }
-    const { run, defs } = runPartsScript(wasm, job.code, job.mode);
+    const { run, defs } = runPartsScript(wasm, job.src);
     if (job.type === 'parts') {
       self.postMessage(
         { ok: true, result: run },
@@ -43,7 +43,7 @@ self.onmessage = async (e: MessageEvent<GeometryJob>) => {
       self.postMessage({ ok: true, result });
       return;
     }
-    const tools = buildTools(wasm, defs, job.specs, job.mode, job.only);
+    const tools = buildTools(wasm, defs, job.specs, job.src.mode, job.only);
     self.postMessage(
       { ok: true, result: tools },
       { transfer: transferables(tools.tools.map((t) => t.mesh)) }

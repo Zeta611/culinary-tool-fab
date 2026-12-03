@@ -10,6 +10,7 @@ import { store } from '#lib/core.svelte.ts';
 
 import { fabAgentStep, renderPrototype } from './fab.remote.ts';
 import { runParts, runTools } from './geometry.ts';
+import { assembleCode } from './kernel.ts';
 import {
   partsToObjects,
   partThumbnail,
@@ -20,17 +21,26 @@ import {
   toolsThumbnail
 } from './render.ts';
 import {
+  type Edits,
   type FabMode,
   type FabStage,
   MAX_RUNS,
   type PartResult,
   type PartsRun,
+  type PartsSource,
+  type Pt,
   type RenderImage,
   type ToolSpec,
   type ToolsRun
 } from './types.ts';
 
-const MAX_MODEL_STEPS = { parts: 14, tools: 8 };
+const MAX_MODEL_STEPS = { parts: 14, tools: 8, edit: 8 };
+/** each stage's run tool and finish tool */
+const STAGE_TOOLS: Record<FabStage, [run: string, finish: string]> = {
+  parts: ['run_parts_code', 'finish_parts'],
+  tools: ['build_tools', 'finish_tools'],
+  edit: ['run_part_patch', 'finish_edit']
+};
 const TOOL_AGENT_CONCURRENCY = 3;
 
 export interface StepLog {
@@ -54,7 +64,7 @@ export interface AgentState {
   summary: string;
 }
 
-const blank = (status: AgentState['status'] = 'idle'): AgentState => ({
+export const blank = (status: AgentState['status'] = 'idle'): AgentState => ({
   status,
   phase: '',
   steps: [],
@@ -69,22 +79,36 @@ export const fab = $state({
   /** one tool agent per accepted part, keyed by part id */
   tools: {} as Record<string, AgentState>,
   /** final photoreal render of the dish as modelled; queued until every tool agent settles */
-  prototype: blank()
+  prototype: blank(),
+  /** the dish was edited after the prototype was rendered */
+  prototypeStale: false
 });
 
 /** Bumped on every parts run; tool agents from an older run stop quietly. */
 let generation = 0;
+/** Bumped on every saved edit; a prototype render started before it is out of date. */
+let editVersion = 0;
 
 // Heavy results are kept raw (typed arrays), outside deep reactivity.
 let partsCode: string | null = $state.raw(null);
 /** mode the accepted parts were built in; their tool agents follow it */
 let partsMode: FabMode = 'full';
 let partsRun: PartsRun | null = $state.raw(null);
+/** AI rewrites of single parts (part id -> code block), on top of partsCode */
+let patches: Record<string, string> = $state.raw({});
+/** the chef's direct edits, on top of partsCode and patches */
+let edits: Edits = $state.raw({});
 let partsRenders: RenderImage[] = $state.raw([]);
 let accepted: PartResult[] | null = $state.raw(null);
 let partThumbs: Record<string, string> = $state.raw({});
-let toolResults: Record<string, { run: ToolsRun; renders: RenderImage[]; thumb: string }> =
-  $state.raw({});
+interface ToolSet {
+  run: ToolsRun;
+  renders: RenderImage[];
+  thumb: string;
+  /** the specs the tools were built from, so edits can rebuild them without the model */
+  specs: ToolSpec[];
+}
+let toolResults: Record<string, ToolSet> = $state.raw({});
 /** generated prototype image, and the CAD render it was conditioned on */
 let prototype: { url: string; file: File; cad: string } | null = $state.raw(null);
 
@@ -94,6 +118,12 @@ export const fabResults = {
   },
   get partsMode() {
     return partsMode;
+  },
+  get patches() {
+    return patches;
+  },
+  get edits() {
+    return edits;
   },
   /** latest valid parts run (updates while the agent iterates) */
   get parts() {
@@ -116,6 +146,11 @@ export const fabResults = {
     return prototype;
   }
 };
+
+/** What the accepted parts are built from. */
+function source(): PartsSource {
+  return { code: partsCode ?? '', mode: partsMode, patches, edits };
+}
 
 const hasInputs = () =>
   store.imagePreview !== null ||
@@ -191,7 +226,9 @@ function partSummary(p: PartResult) {
     size_mm: p.stats.size,
     volume_mm3: p.stats.volume,
     undercut: p.stats.undercut,
-    layers: p.layers.length ? p.layers : undefined,
+    layers: p.layers.length
+      ? p.layers.map(({ z0, height, area }) => ({ z0, height, area }))
+      : undefined,
     instances: p.instances.length,
     notes: p.notes || undefined,
     warnings: p.warnings.length ? p.warnings : undefined
@@ -278,14 +315,15 @@ const execParts: Exec = async (input, log) => {
   log.notes = input.notes as string | undefined;
   let run: PartsRun;
   try {
-    run = await runParts(code, fab.mode);
+    run = await runParts({ code, mode: fab.mode });
   } catch (e) {
     run = {
       ok: false,
       error: e instanceof Error ? e.message : String(e),
       logs: [],
       parts: [],
-      issues: []
+      issues: [],
+      issueRefs: []
     };
   }
   if (!run.ok) {
@@ -318,7 +356,7 @@ const execParts: Exec = async (input, log) => {
   };
 };
 
-function execToolsFor(part: PartResult, code: string, mode: FabMode): Exec {
+function execToolsFor(part: PartResult, src: PartsSource): Exec {
   const partId = part.id;
   return async (input, log) => {
     const raw = Array.isArray(input.tools) ? (input.tools as ToolSpec[]) : [];
@@ -327,7 +365,7 @@ function execToolsFor(part: PartResult, code: string, mode: FabMode): Exec {
     log.code = JSON.stringify(raw, null, 1);
     let run: ToolsRun;
     try {
-      run = await runTools(code, mode, specs, partId);
+      run = await runTools(src, specs, partId);
     } catch (e) {
       run = { ok: false, error: e instanceof Error ? e.message : String(e), tools: [], issues: [] };
     }
@@ -338,7 +376,7 @@ function execToolsFor(part: PartResult, code: string, mode: FabMode): Exec {
     }
     const images = renderTools(run.tools, part);
     const thumb = run.tools.length ? toolsThumbnail(run.tools, part) : '';
-    toolResults = { ...toolResults, [partId]: { run, renders: images, thumb } };
+    toolResults = { ...toolResults, [partId]: { run, renders: images, thumb, specs } };
     log.images = images;
     log.issues = run.issues;
     log.warnings = run.tools.flatMap((t) => t.warnings.map((w) => `${t.id}: ${w}`));
@@ -374,8 +412,7 @@ interface Loop {
 
 /** Returns true when the agent called its finish tool (or ran out of steps) without error. */
 async function agentLoop({ stage, mode, state: s, initial, exec, stale }: Loop): Promise<boolean> {
-  const finishName = stage === 'parts' ? 'finish_parts' : 'finish_tools';
-  const runName = stage === 'parts' ? 'run_parts_code' : 'build_tools';
+  const [runName, finishName] = STAGE_TOOLS[stage];
   let runs = 0;
   let nudged = false;
   try {
@@ -413,7 +450,7 @@ async function agentLoop({ stage, mode, state: s, initial, exec, stale }: Loop):
           output = { type: 'json', value: { accepted: true } };
         } else if (call.toolName === runName) {
           runs++;
-          s.phase = `Building ${stage === 'parts' ? 'parts' : 'tools'} (run ${runs})…`;
+          s.phase = `Building ${stage === 'tools' ? 'tools' : 'parts'} (run ${runs})…`;
           const log: StepLog = { kind: 'run' };
           const r = await exec(call.input, log);
           if (stale()) return false;
@@ -465,6 +502,9 @@ export async function runPartsAgent() {
   fab.tools = {};
   resetPrototype();
   partsCode = null;
+  patches = {};
+  edits = {};
+  fab.prototypeStale = false;
   partsRun = null;
   partsRenders = [];
   accepted = null;
@@ -494,10 +534,16 @@ export async function runPartsAgent() {
   void afterAccept();
 }
 
-/** Skip the parts agent: run a saved parts script, accept it, and dispatch the tool agents. */
-export async function acceptPartsScript(code: string) {
+/**
+ * Skip the parts agent: run a saved parts script, accept it, and dispatch the tool
+ * agents and prototype render (unless `dispatch` is false).
+ */
+export async function acceptPartsScript(code: string, { dispatch = true } = {}) {
   if (fab.parts.status === 'running') return;
   const gen = ++generation;
+  patches = {};
+  edits = {};
+  fab.prototypeStale = false;
   fab.parts = blank('running');
   fab.parts.phase = 'Building parts from the script…';
   fab.tools = {};
@@ -520,7 +566,7 @@ export async function acceptPartsScript(code: string) {
   const parts = (partsRun as PartsRun | null)!.parts;
   accepted = parts;
   partThumbs = Object.fromEntries(parts.map((p) => [p.id, partThumbnail(p)]));
-  void afterAccept();
+  if (dispatch) void afterAccept();
 }
 
 /** Design tools for one accepted part. */
@@ -538,12 +584,13 @@ export async function runToolAgent(partId: string) {
     mode: partsMode,
     state: fab.tools[partId],
     initial: () => toolsMessage(part, all),
-    exec: execToolsFor(part, partsCode, partsMode),
+    exec: execToolsFor(part, source()),
     stale: () => gen !== generation
   });
-  if (gen === generation && fab.tools[partId].status === 'done' && !toolResults[partId]) {
-    fab.tools[partId].status = 'error';
-    fab.tools[partId].error = 'The agent produced no tools.';
+  const after = fab.tools[partId];
+  if (gen === generation && after?.status === 'done' && !toolResults[partId]) {
+    after.status = 'error';
+    after.error = 'The agent produced no tools.';
   }
 }
 
@@ -565,6 +612,7 @@ export const canRunPrototype = () =>
 export async function runPrototypeRender() {
   if (!canRunPrototype() || !accepted) return;
   const gen = generation;
+  const version = editVersion;
   const parts = accepted;
   fab.prototype = blank('running');
   fab.prototype.phase = 'Rendering the prototype…';
@@ -594,6 +642,7 @@ export async function runPrototypeRender() {
       brief: brief || undefined
     });
     if (gen !== generation) return;
+    fab.prototypeStale = version !== editVersion;
     const file = new File([res.bytes], 'prototype', { type: res.mediaType });
     if (prototype) URL.revokeObjectURL(prototype.url);
     prototype = { url: URL.createObjectURL(file), file, cad: cad[0] };
@@ -620,4 +669,265 @@ export async function runAllToolAgents() {
       while (queue.length && gen === generation) await runToolAgent(queue.shift()!);
     })
   );
+}
+
+// ------------------------------------------------------------------ direct edits
+/** A dish state the editor works on: the chef's edits and the AI part patches. */
+export interface Draft {
+  edits: Edits;
+  patches: Record<string, string>;
+}
+
+/** Re-check a draft of the accepted parts (no renders, no agent state). */
+export function checkDraft(draft: Draft): Promise<PartsRun> {
+  return runParts({ code: partsCode ?? '', mode: partsMode, ...draft });
+}
+
+/** What a part's tools depend on: everything except where its pieces sit. */
+function toolKey(d: Draft, id: string) {
+  const { instances: _i, ...rest } = d.edits[id] ?? {};
+  void _i;
+  return JSON.stringify([rest, d.patches[id] ?? null]);
+}
+
+/**
+ * Make an edited draft the accepted dish. Parts whose shape changed get their tools
+ * rebuilt from the saved specs (no model call); parts the AI rewrote need their
+ * tools designed again. The prototype render is marked out of date.
+ */
+export async function commitEdits(next: Draft, run: PartsRun) {
+  if (!accepted || !run.ok) return;
+  const before: Draft = { edits, patches };
+  edits = next.edits;
+  patches = next.patches;
+  accepted = run.parts;
+  partsRun = run;
+  partsRenders = renderParts(run.parts);
+  partThumbs = Object.fromEntries(run.parts.map((p) => [p.id, partThumbnail(p)]));
+  editVersion++;
+  if (prototype || fab.prototype.status === 'done' || fab.prototype.status === 'running')
+    fab.prototypeStale = true;
+
+  const ids = new Set(run.parts.map((p) => p.id)); // eslint-disable-line svelte/prefer-svelte-reactivity
+  for (const id of Object.keys(fab.tools)) if (!ids.has(id)) delete fab.tools[id];
+  toolResults = Object.fromEntries(Object.entries(toolResults).filter(([id]) => ids.has(id)));
+
+  const src = source();
+  await Promise.all(
+    run.parts
+      .filter((p) => toolKey(before, p.id) !== toolKey(next, p.id))
+      .map(async (part) => {
+        const id = part.id;
+        if (fab.tools[id]?.status === 'running' || fab.tools[id]?.status === 'queued') return;
+        if ((before.patches[id] ?? null) !== (next.patches[id] ?? null)) {
+          const { [id]: _old, ...rest } = toolResults;
+          void _old;
+          toolResults = rest;
+          fab.tools[id] = {
+            ...blank('error'),
+            error: 'The part was redesigned: design its tools again.'
+          };
+          return;
+        }
+        const specs = toolResults[id]?.specs;
+        if (!specs?.length) return;
+        const tools = await runTools(src, specs, id);
+        if (src.edits !== edits) return;
+        toolResults = {
+          ...toolResults,
+          [id]: {
+            run: tools,
+            renders: renderTools(tools.tools, part),
+            thumb: tools.tools.length ? toolsThumbnail(tools.tools, part) : '',
+            specs
+          }
+        };
+      })
+  );
+}
+
+/** Build tools for a part from given specs, without the model (used by the dev handle). */
+export async function buildToolsFromSpecs(partId: string, specs: ToolSpec[]) {
+  const part = accepted?.find((p) => p.id === partId);
+  if (!part) return;
+  const full = specs.map((t) => ({ ...t, partId }));
+  const run = await runTools(source(), full, partId);
+  toolResults = {
+    ...toolResults,
+    [partId]: {
+      run,
+      renders: renderTools(run.tools, part),
+      thumb: run.tools.length ? toolsThumbnail(run.tools, part) : '',
+      specs: full
+    }
+  };
+  fab.tools[partId] = { ...blank('done'), summary: 'Built from saved specs.' };
+}
+
+/** Douglas–Peucker, so outlines sent to the model stay short. */
+function simplify(points: Pt[], tol: number): Pt[] {
+  if (points.length < 4) return points;
+  const keep = new Uint8Array(points.length);
+  keep[0] = keep[points.length - 1] = 1;
+  const stack: [number, number][] = [[0, points.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    const [ax, ay] = points[a];
+    const [bx, by] = points[b];
+    const len = Math.hypot(bx - ax, by - ay) || 1e-9;
+    let worst = -1;
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = points[i];
+      const d = Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / len;
+      if (d > worst) [worst, at] = [d, i];
+    }
+    if (worst > tol) {
+      keep[at] = 1;
+      stack.push([a, at], [at, b]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
+}
+
+const round1 = (pts: Pt[]) =>
+  pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+
+/** The chef's edits to one part, folded into the patch the model writes (so they are dropped). */
+function withoutPartEdits(e: Edits, id: string): Edits {
+  const { [id]: _drop, ...rest } = e;
+  void _drop;
+  return rest;
+}
+
+/**
+ * Rewrite one part on the chef's request. The model writes a code block that
+ * re-registers only that part (the kernel rejects anything else), and bakes the
+ * chef's current edits of that part into it. Returns the accepted patch and the
+ * checked run, or null if the agent gave up.
+ */
+export async function runPartEditAgent(opts: {
+  partId: string;
+  request: string;
+  state: AgentState;
+  draft: Draft;
+  /** the checked run of the draft */
+  current: PartsRun;
+  stale: () => boolean;
+}): Promise<{ draft: Draft; run: PartsRun } | null> {
+  const { partId, request, state, draft, current, stale } = opts;
+  const part = current.parts.find((p) => p.id === partId);
+  if (!part || !partsCode) return null;
+  const ids = current.parts
+    .map((p) => p.id)
+    .sort()
+    .join(',');
+  const baseEdits = withoutPartEdits(draft.edits, partId);
+  let good: { draft: Draft; run: PartsRun } | null = null;
+
+  const exec: Exec = async (input, log) => {
+    const code = String(input.code ?? '');
+    log.code = code;
+    log.notes = input.notes as string | undefined;
+    const next: Draft = { edits: baseEdits, patches: { ...draft.patches, [partId]: code } };
+    let run: PartsRun;
+    try {
+      run = await checkDraft(next);
+    } catch (e) {
+      run = { ok: false, error: String(e), logs: [], parts: [], issues: [], issueRefs: [] };
+    }
+    if (
+      run.ok &&
+      run.parts
+        .map((p) => p.id)
+        .sort()
+        .join(',') !== ids
+    )
+      run = { ...run, ok: false, error: `the patch may only redefine part ${partId}` };
+    if (!run.ok) {
+      log.kind = 'error';
+      log.text = run.error;
+      return { output: { type: 'error-text', value: `Patch failed: ${run.error}` }, images: [] };
+    }
+    good = { draft: next, run };
+    const mine = run.parts.find((p) => p.id === partId)!;
+    const images = renderFocus(run.parts, partId);
+    log.images = images;
+    log.issues = run.issues;
+    log.warnings = mine.warnings;
+    return {
+      output: {
+        type: 'json',
+        value: {
+          part: partSummary(mine),
+          issues: run.issues,
+          console: run.logs.length ? run.logs.slice(0, 50) : undefined
+        }
+      },
+      images
+    };
+  };
+
+  const initial = async (): Promise<Message> => {
+    const { concept } = await inputs();
+    const e = draft.edits[partId] ?? {};
+    const reshaped = Object.entries(e.layers ?? {}).filter(([, l]) => l.contours?.length);
+    const outlines = reshaped
+      .map(
+        ([k]) =>
+          `Layer ${k} outline as the chef reshaped it (part-local mm, before stretch): ` +
+          JSON.stringify(part.layers[+k].contours.map((c) => round1(simplify(c, 0.15))))
+      )
+      .join('\n');
+    const handEdited =
+      e.scale || reshaped.length || Object.values(e.layers ?? {}).some((l) => l.height != null);
+    const focus = renderFocus(current.parts, partId);
+    const script = assembleSource({ ...draft, edits: {} });
+    return {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text:
+            `The chef wants to change one part of the dish: ${partId} (${part.name}).\n` +
+            `Request: ${request}\n\n` +
+            `This part as it is now, after the chef's hand edits:\n${JSON.stringify(
+              {
+                ...partSummary(part),
+                color: part.color,
+                stretch: part.scale.some((v) => v !== 1) ? part.scale : undefined,
+                instances: part.instances
+              },
+              null,
+              1
+            )}\n\n` +
+            (handEdited
+              ? `The chef resized or reshaped it by hand; the renders and the stats above show the result. ` +
+                `Your patch replaces those hand edits, so build the part at this size and shape unless the request says otherwise.\n` +
+                (outlines ? `${outlines}\n` : '') +
+                '\n'
+              : '') +
+            `Keep its name, material, colour and instances (placements) exactly as given above unless the request asks to change them.\n\n` +
+            `The dish script, for context. Its top-level constants are in scope in your patch:\n\`\`\`js\n${script}\n\`\`\`\n\n` +
+            `Images: renders of the part now: ${focus.map((r) => r.label).join(', ')}` +
+            (concept.length ? ', then the concept image (secondary).' : '.')
+        },
+        ...focus.map((r) => ({ type: 'image', image: r.url })),
+        ...concept
+      ]
+    };
+  };
+
+  const ok = await agentLoop({ stage: 'edit', mode: partsMode, state, initial, exec, stale });
+  if (!ok || stale()) return null;
+  if (!good) {
+    state.status = 'error';
+    state.error = 'The agent produced no working patch.';
+  }
+  return good;
+}
+
+/** Script text with the patches appended, as the kernel runs it. */
+function assembleSource(d: Draft) {
+  return assembleCode({ code: partsCode ?? '', mode: partsMode, ...d });
 }

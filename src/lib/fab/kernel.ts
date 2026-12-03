@@ -14,18 +14,21 @@ import type {
 
 import type {
   Bounds,
+  Edits,
   FabMode,
   Instance,
   MeshData,
   PartResult,
   PartsRun,
+  PartsSource,
+  PieceRef,
+  Pt,
   ToolResult,
   ToolSpec,
   ToolsRun
 } from './types.ts';
 
 type Wasm = ManifoldToplevel;
-type Pt = [number, number];
 
 const SEG = 64;
 const DEFAULT_MARGIN = 4;
@@ -43,6 +46,10 @@ interface PartDef {
   kind: 'layers' | 'solid';
   layers: { profile: CrossSectionT; z0: number; height: number }[];
   instances: Instance[];
+  /** set by applyEdits: layer outlines before scale, the stretch, and whether the shape was edited */
+  contours?: Pt[][][];
+  scale?: Vec3;
+  reshaped?: boolean;
 }
 
 interface LayerSpec {
@@ -123,9 +130,11 @@ function svgOf(cs: CrossSectionT): string {
 }
 
 // ------------------------------------------------------------------ the K library
-export function createKernel(wasm: Wasm) {
+/** `patchIds`: parts a later patch block may register a second time, replacing the script's version. */
+export function createKernel(wasm: Wasm, patchIds: string[] = []) {
   const { Manifold, CrossSection } = wasm;
   const parts: PartDef[] = [];
+  const replaced = new Set<string>();
   const settings = { margin: DEFAULT_MARGIN };
 
   const profile = (points: Pt[], smooth = 3): CrossSectionT => {
@@ -253,7 +262,9 @@ export function createKernel(wasm: Wasm) {
 
   const part = (spec: PartSpecInput) => {
     if (!spec || typeof spec.id !== 'string' || !spec.id) throw new Error('part needs an id');
-    if (parts.some((p) => p.id === spec.id)) throw new Error(`duplicate part id ${spec.id}`);
+    const existing = parts.findIndex((p) => p.id === spec.id);
+    const replace = existing >= 0 && patchIds.includes(spec.id) && !replaced.has(spec.id);
+    if (existing >= 0 && !replace) throw new Error(`duplicate part id ${spec.id}`);
     let geom: ManifoldT;
     let kind: PartDef['kind'];
     let layers: PartDef['layers'] = [];
@@ -273,7 +284,7 @@ export function createKernel(wasm: Wasm) {
       rotX: i.rotX ?? 0,
       rotZ: i.rotZ ?? 0
     }));
-    parts.push({
+    const def: PartDef = {
       id: spec.id,
       name: spec.name ?? spec.id,
       material: spec.material ?? '',
@@ -285,7 +296,11 @@ export function createKernel(wasm: Wasm) {
       kind,
       layers,
       instances
-    });
+    };
+    if (replace) {
+      parts[existing] = def;
+      replaced.add(spec.id);
+    } else parts.push(def);
     return geom;
   };
 
@@ -306,7 +321,7 @@ export function createKernel(wasm: Wasm) {
       if (opts?.margin != null) settings.margin = opts.margin;
     }
   };
-  return { K, parts, settings };
+  return { K, parts, settings, replaced };
 }
 
 // ------------------------------------------------------------------ checks
@@ -346,11 +361,30 @@ export interface ScriptRun {
   defs: PartDef[];
 }
 
-export function runPartsScript(wasm: Wasm, code: string, mode: FabMode): ScriptRun {
+const fail = (error: string, logs: string[]): ScriptRun => ({
+  run: { ok: false, error, logs, parts: [], issues: [], issueRefs: [] },
+  defs: []
+});
+
+/** The script plus each part patch, in a block of its own so its names shadow the script's. */
+export function assembleCode(src: PartsSource): string {
+  const patches = Object.entries(src.patches ?? {});
+  return (
+    src.code +
+    patches.map(([id, code]) => `\n;{ // ---- patch for part ${id}\n${code}\n}\n`).join('')
+  );
+}
+
+/**
+ * Run a parts source: the script (and part patches) define the parts, the chef's
+ * edits are applied on top, then every part and the assembly are checked.
+ */
+export function runPartsScript(wasm: Wasm, src: PartsSource): ScriptRun {
   const logs: string[] = [];
   const log = (...a: unknown[]) =>
     logs.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '));
-  const { K, parts, settings } = createKernel(wasm);
+  const patchIds = Object.keys(src.patches ?? {});
+  const { K, parts, settings, replaced } = createKernel(wasm, patchIds);
   try {
     const fn = new Function(
       'M',
@@ -361,7 +395,7 @@ export function runPartsScript(wasm: Wasm, code: string, mode: FabMode): ScriptR
       'XMLHttpRequest',
       'WebSocket',
       'importScripts',
-      '"use strict";\n' + code
+      '"use strict";\n' + assembleCode(src)
     );
     fn(
       wasm.Manifold,
@@ -374,24 +408,101 @@ export function runPartsScript(wasm: Wasm, code: string, mode: FabMode): ScriptR
       undefined
     );
   } catch (e) {
-    const err = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-    return { run: { ok: false, error: err, logs, parts: [], issues: [] }, defs: [] };
+    return fail(e instanceof Error ? `${e.name}: ${e.message}` : String(e), logs);
   }
-  if (!parts.length) {
-    return {
-      run: {
-        ok: false,
-        error: 'The script defined no parts. Call K.part({...}) for each part.',
-        logs,
-        parts: [],
-        issues: []
-      },
-      defs: []
-    };
+  if (!parts.length)
+    return fail('The script defined no parts. Call K.part({...}) for each part.', logs);
+  const unpatched = patchIds.filter((id) => !replaced.has(id));
+  if (unpatched.length)
+    return fail(
+      `a patch must call K.part({ id: '${unpatched[0]}', ... }) to redefine that part`,
+      logs
+    );
+  let defs: PartDef[];
+  try {
+    defs = applyEdits(wasm, parts, src.edits ?? {});
+  } catch (e) {
+    return fail(`edits failed: ${e instanceof Error ? e.message : String(e)}`, logs);
   }
+  return { run: evaluate(wasm, defs, settings.margin, src.mode, logs), defs };
+}
 
+const clampScale = (v: number | undefined) => Math.min(5, Math.max(0.2, Number(v) || 1));
+
+/** Apply the chef's edits to the parts the script defined. */
+export function applyEdits(wasm: Wasm, parts: PartDef[], edits: Edits): PartDef[] {
+  const { CrossSection, Manifold } = wasm;
+  const out: PartDef[] = [];
+  for (const p of parts) {
+    const e = edits[p.id] ?? {};
+    if (e.removed) continue;
+    const d: PartDef = { ...p, layers: p.layers.map((l) => ({ ...l })) };
+    if (e.name != null) d.name = e.name;
+    if (e.material != null) d.material = e.material;
+    if (e.color != null) d.color = e.color;
+    if (e.instances) d.instances = e.instances.map(normalInstance);
+
+    const scale = (e.scale ?? [1, 1, 1]).map(clampScale) as Vec3;
+    const stretched = scale.some((v) => v !== 1);
+    let reshaped = false;
+    if (d.kind === 'layers') {
+      for (const [k, le] of Object.entries(e.layers ?? {})) {
+        const l = d.layers[Number(k)];
+        if (!l) continue;
+        if (le.contours?.length) {
+          l.profile = new CrossSection(le.contours, 'NonZero');
+          if (!(l.profile.area() > 0)) throw new Error(`${p.id} layer ${k}: outline has no area`);
+          reshaped = true;
+        }
+        if (le.height != null) {
+          if (!(le.height > 0)) throw new Error(`${p.id} layer ${k}: thickness must be > 0`);
+          l.height = le.height;
+          reshaped = true;
+        }
+      }
+      d.contours = d.layers.map((l) => l.profile.toPolygons() as Pt[][]);
+      if (reshaped || stretched) {
+        let z0 = 0;
+        for (const l of d.layers) {
+          l.profile = l.profile.scale([scale[0], scale[1]]);
+          l.height *= scale[2];
+          l.z0 = z0;
+          z0 += l.height;
+        }
+        d.geom = Manifold.union(
+          d.layers.map((l) => l.profile.extrude(l.height).translate([0, 0, l.z0]))
+        );
+      }
+    } else if (stretched) {
+      d.geom = d.geom.scale(scale);
+    }
+    d.scale = scale;
+    d.reshaped = reshaped;
+    out.push(d);
+  }
+  return out;
+}
+
+function normalInstance(i: Partial<Instance>): Instance {
+  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return { x: n(i.x), y: n(i.y), z: n(i.z), rotX: n(i.rotX), rotZ: n(i.rotZ) };
+}
+
+/** Per-part makeability checks and assembly checks. */
+function evaluate(
+  wasm: Wasm,
+  parts: PartDef[],
+  margin: number,
+  mode: FabMode,
+  logs: string[]
+): PartsRun {
   const results: PartResult[] = [];
   const issues: string[] = [];
+  const issueRefs: PieceRef[][] = [];
+  const issue = (text: string, ...refs: PieceRef[]) => {
+    issues.push(text);
+    issueRefs.push(refs);
+  };
   for (const p of parts) {
     const warnings: string[] = [];
     const status = p.geom.status();
@@ -440,11 +551,13 @@ export function runPartsScript(wasm: Wasm, code: string, mode: FabMode): ScriptR
       kind: p.kind,
       easy: p.easy,
       notes: p.notes,
-      layers: p.layers.map((l) => ({
+      layers: p.layers.map((l, i) => ({
         z0: r2(l.z0),
         height: r2(l.height),
-        area: r2(l.profile.area())
+        area: r2(l.profile.area()),
+        contours: p.contours?.[i] ?? []
       })),
+      scale: p.scale ?? [1, 1, 1],
       instances: p.instances,
       mesh: meshOf(p.geom),
       stats: {
@@ -461,27 +574,35 @@ export function runPartsScript(wasm: Wasm, code: string, mode: FabMode): ScriptR
 
   // assembly checks
   const envelopes = parts.filter((p) => p.envelope);
-  if (envelopes.length > 1) issues.push('more than one envelope part');
+  if (envelopes.length > 1)
+    issue('more than one envelope part', ...envelopes.map((p) => ({ partId: p.id })));
   const placedAll = parts
     .filter((p) => !p.envelope)
     .flatMap((p) =>
-      p.instances.map((inst, k) => ({ name: `${p.id}#${k}`, geom: placed(p.geom, inst) }))
+      p.instances.map((inst, k) => ({
+        name: `${p.id}#${k}`,
+        ref: { partId: p.id, instance: k },
+        geom: placed(p.geom, inst)
+      }))
     );
   for (let i = 0; i < placedAll.length; i++) {
     for (let j = i + 1; j < placedAll.length; j++) {
       const v = placedAll[i].geom.intersect(placedAll[j].geom).volume();
       if (v > 0.05)
-        issues.push(`overlap ${placedAll[i].name} x ${placedAll[j].name}: ${r2(v)} mm3`);
+        issue(
+          `overlap ${placedAll[i].name} x ${placedAll[j].name}: ${r2(v)} mm3`,
+          placedAll[i].ref,
+          placedAll[j].ref
+        );
     }
   }
   const env = envelopes[0];
   if (env) {
     const envGeom = placed(env.geom, env.instances[0]);
     const eb = envGeom.boundingBox();
-    const m = settings.margin;
     for (const it of placedAll) {
       const out = it.geom.subtract(envGeom).volume();
-      if (out > 0.05) issues.push(`${it.name} pokes out of the envelope by ${r2(out)} mm3`);
+      if (out > 0.05) issue(`${it.name} pokes out of the envelope by ${r2(out)} mm3`, it.ref);
       const b = it.geom.boundingBox();
       const gaps = [
         b.min[0] - eb.min[0],
@@ -492,12 +613,12 @@ export function runPartsScript(wasm: Wasm, code: string, mode: FabMode): ScriptR
         eb.max[2] - b.max[2]
       ];
       const g = Math.min(...gaps);
-      if (out <= 0.05 && g < m - 1e-6) {
-        issues.push(`${it.name} is ${r2(g)} mm from an envelope face (margin ${m} mm)`);
+      if (out <= 0.05 && g < margin - 1e-6) {
+        issue(`${it.name} is ${r2(g)} mm from an envelope face (margin ${margin} mm)`, it.ref);
       }
     }
   }
-  return { run: { ok: true, logs, parts: results, issues }, defs: parts };
+  return { ok: true, logs, parts: results, issues, issueRefs };
 }
 
 // ------------------------------------------------------------------ tools
@@ -525,7 +646,8 @@ export function buildTools(
   const sourceProfile = (d: PartDef, spec: ToolSpec): CrossSectionT => {
     if (spec.source === 'polygons') {
       if (!spec.polygons?.length) throw new Error('source "polygons" needs polygons');
-      return new CrossSection(spec.polygons, 'NonZero');
+      const [sx, sy] = d.scale ?? [1, 1, 1];
+      return new CrossSection(spec.polygons, 'NonZero').scale([sx, sy]);
     }
     if (d.kind === 'layers') {
       const i = spec.layer ?? (spec.source === 'top' ? d.layers.length - 1 : 0);
@@ -573,6 +695,8 @@ export function buildTools(
         if (layerH > height - 3) warnings.push('cutter is barely taller than the sheet it cuts');
       } else if (spec.kind === 'stencil') {
         const pattern = sourceProfile(d, spec);
+        if (spec.source === 'polygons' && d.reshaped)
+          warnings.push('the pattern was drawn for the original outline: redesign this stencil');
         const t = P.thickness ?? 1.0;
         const margin = P.margin ?? 10;
         const b = pattern.bounds();

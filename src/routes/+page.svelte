@@ -12,6 +12,7 @@
   import { untrack } from 'svelte';
 
   import AddInputNode from '#lib/components/AddInputNode.svelte';
+  import DishEditor from '#lib/components/DishEditor.svelte';
   import FitViewOnChange from '#lib/components/FitViewOnChange.svelte';
   import ImageInputNode from '#lib/components/ImageInputNode.svelte';
   import ImagePreviewNode from '#lib/components/ImagePreviewNode.svelte';
@@ -22,7 +23,8 @@
   import PrototypeNode from '#lib/components/PrototypeNode.svelte';
   import TextInputNode from '#lib/components/TextInputNode.svelte';
   import { store } from '#lib/core.svelte.ts';
-  import { fab, fabResults } from '#lib/fab/fab.svelte.ts';
+  import { editor } from '#lib/fab/editor.svelte.ts';
+  import { acceptPartsScript, buildToolsFromSpecs, fab, fabResults } from '#lib/fab/fab.svelte.ts';
   import { setGraphContext } from '#lib/graph-context.ts';
 
   const nodeTypes = {
@@ -195,7 +197,10 @@
   }
 
   // dev-only handle for driving the flow from the console / tests
-  if (import.meta.env.DEV) Object.assign(globalThis, { __culinary: { store, fab, fabResults } });
+  if (import.meta.env.DEV)
+    Object.assign(globalThis, {
+      __culinary: { store, fab, fabResults, editor, acceptPartsScript, buildToolsFromSpecs }
+    });
 
   setGraphContext({
     addImageInput: (image) => insertInputNode(store.addImageInput(image), 'imageInputNode'),
@@ -237,3 +242,5 @@
     <FitViewOnChange key={fabResults.accepted} />
   </SvelteFlow>
 </div>
+
+<DishEditor />

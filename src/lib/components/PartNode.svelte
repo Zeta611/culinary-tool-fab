@@ -2,6 +2,7 @@
   import { Handle, type NodeProps, Position } from '@xyflow/svelte';
 
   import ModelViewer from '#lib/components/ModelViewer.svelte';
+  import { editor } from '#lib/fab/editor.svelte.ts';
   import { download, toSTL } from '#lib/fab/export.ts';
   import { canRunTools, fab, fabResults, runToolAgent } from '#lib/fab/fab.svelte.ts';
   import { partAlone, partsToObjects } from '#lib/fab/render.ts';
@@ -108,6 +109,16 @@
                 onclick={() => download(toSTL(part.mesh), `${part.id}.stl`)}
               >
                 STL
+              </button>
+              <button
+                class="btn btn-secondary btn-sm"
+                onclick={() => {
+                  dialog.close();
+                  editor.start(partId);
+                }}
+              >
+                <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"></span>
+                Edit
               </button>
               <button
                 class="btn flex-1 btn-primary btn-sm"

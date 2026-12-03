@@ -4,7 +4,7 @@ import { type FabMode, MAX_RUNS } from './types.ts';
 const MAX_PART_RUNS = MAX_RUNS.parts;
 const MAX_TOOL_RUNS = MAX_RUNS.tools;
 
-const PARTS_BASE = `You are a food-fabrication CAD engineer. You turn a culinary concept into the set of edible PARTS that make it, modelled as exact 3D geometry with the Manifold library. The concept image is your primary reference; the designer's text and image inspirations are secondary. A later step designs the fabrication tools (cookie cutters, dusting stencils, moulds) from your parts, so every part must be makeable with one of those tools.
+const PARTS_INTRO = `You are a food-fabrication CAD engineer. You turn a culinary concept into the set of edible PARTS that make it, modelled as exact 3D geometry with the Manifold library. The concept image is your primary reference; the designer's text and image inspirations are secondary. A later step designs the fabrication tools (cookie cutters, dusting stencils, moulds) from your parts, so every part must be makeable with one of those tools.
 
 ## Workflow
 1. Study the concept image. State the real-world scale you choose and decompose the dish into a small set of unique parts (typically 3-10). Reuse one part with several instances instead of modelling copies. If the dish has an encapsulating body (clear agar cube, jelly dome, glaze shell), model it as the envelope part.
@@ -12,7 +12,9 @@ const PARTS_BASE = `You are a food-fabrication CAD engineer. You turn a culinary
 3. Compare the renders with the concept image: proportions, silhouettes, composition, colours. Fix every warning and issue and improve the likeness. Each run starts from scratch, so always send the full revised script.
 4. When the renders resemble the concept and nothing is left in warnings or issues, call finish_parts with a short summary. You have at most ${MAX_PART_RUNS} runs; aim to finish in 3-5.
 
-## Script environment
+`;
+
+const REFERENCE = `## Script environment
 Plain synchronous JavaScript, no imports. Globals: M = Manifold class, CS = CrossSection class, K = helper library, console.log for debugging. Units are millimetres.
 Frame: +z up, origin at the centre of the scene floor (the envelope's bottom face). The viewer stands at -y looking toward +y.
 Model each part at its own origin with its flat base on z = 0, then place it with instances: rotX (tilt about x, degrees) is applied first, then rotZ (about z), then translation x, y, z (z = height of the base plane). rotX: 90 stands a flat piece upright: its profile's +y becomes up and its thickness extends toward the viewer.
@@ -43,6 +45,9 @@ Model each part at its own origin with its flat base on z = 0, then place it wit
 - Parts never intersect each other. Parts inside an envelope keep the margin to its faces. Parts may rest on each other.
 - Keep the number of unique parts low, since each needs its own tool.
 - Use materials typical for the cuisine (nerikiri, yokan, kanten/agar, fondant, chocolate, marzipan, tuile, gelée, ...) and realistic colours.
+`;
+
+const PARTS_EXAMPLE = `
 
 ## Worked example (style reference, not a template)
 \`\`\`js
@@ -55,7 +60,28 @@ const PARTS_25D = `
 Every part except the envelope must use layers: stacked 2D profiles, each rolled out and cut with a cookie cutter, with surface detail dusted on through stencils. Express 3D forms as 2-4 stepped layers (terraces, contour lines), or as flat silhouettes stood upright with rotX: 90 at different depths, like a layered paper diorama. Model an upright silhouette lying flat, with its bottom edge on the profile's y = 0. Only a trivially mouldable shape (a dome, a puck, a cylinder) may be a free-form solid, and only with easy: true. The envelope may be any shape.`;
 
 export function partsSystemPrompt(mode: FabMode) {
-  return PARTS_BASE + (mode === '2.5d' ? PARTS_25D : '');
+  return PARTS_INTRO + REFERENCE + PARTS_EXAMPLE + (mode === '2.5d' ? PARTS_25D : '');
+}
+
+const EDIT_INTRO = `You are a food-fabrication CAD engineer. A chef is refining a dish whose edible parts are modelled by a script with the Manifold library, and asks you to change ONE part. You rewrite only that part, as a patch: a block of code appended after the dish script that calls K.part with that part's id once more. The second K.part call for the id replaces the script's definition; the kernel rejects a patch that defines any other part. Every other part stays exactly as it is.
+
+## Workflow
+1. Read the request, the part's current state and the renders. Find the part's definition in the dish script (or in an earlier patch block for it at the end).
+2. Call run_part_patch with the complete patch code. It runs after the script, in a block of its own: the script's top-level constants are in scope and you may declare new names freely. You get back the part's stats and warnings, the assembly issues, and renders of the part alone and in the scene.
+3. Fix every warning and every issue that involves this part, and check that the renders show what the chef asked for. Each run replaces the previous patch, so always send the whole patch.
+4. Call finish_edit with one or two sentences for the chef on what you changed. You have at most ${MAX_RUNS.edit} runs; most requests need 1-2.
+
+Change only what the request asks for. Keep the part's id, and keep its name, material, colour, size and instances as given unless the request asks to change them. The chef works with food, not CAD, so write the summary in plain kitchen language.
+
+`;
+
+const EDIT_25D = `
+
+## Mode: 2.5D
+Keep the part as layers (stacked 2D profiles cut from rolled sheets), unless it is the envelope or is marked easy.`;
+
+export function editSystemPrompt(mode: FabMode) {
+  return EDIT_INTRO + REFERENCE + PARTS_EXAMPLE + (mode === '2.5d' ? EDIT_25D : '');
 }
 
 const TOOLS_BASE = `You are a food-fabrication tool designer working on ONE part of a dish. Each of the dish's other parts has its own tool designer, so make tools only for your part. You are given renders of your part's 3D model (your primary source): the part alone from three angles, and in the assembled scene with the other parts ghosted. You also get the part's geometry stats, the list of the dish's other parts for context, and the original concept image and inspirations (secondary). Choose and parameterise the fabrication tools that make your part. The tools are printed in food-safe PLA/PETG.

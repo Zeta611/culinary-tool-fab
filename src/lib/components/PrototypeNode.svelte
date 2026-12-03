@@ -42,6 +42,9 @@
     {:else}
       {@render placeholder('size-40')}
     {/if}
+    {#if fab.prototypeStale && !busy}
+      <span class="absolute top-2 left-2 badge badge-sm badge-neutral">Out of date</span>
+    {/if}
     {#if busy}
       <span class="absolute inset-0 grid place-items-center bg-base-100/60 backdrop-blur-sm">
         <span class={['loading', agent.status === 'queued' ? 'loading-dots' : 'loading-spinner']}
@@ -68,6 +71,12 @@
         <div class="flex items-center gap-2 text-xs text-base-content/60">
           <span class="loading loading-xs loading-dots" aria-hidden="true"></span>
           {agent.status === 'queued' ? 'Queued…' : agent.phase}
+        </div>
+      {/if}
+
+      {#if fab.prototypeStale && !busy}
+        <div role="alert" class="alert alert-soft text-sm alert-warning">
+          The dish was edited after this render. Regenerate to see the changes.
         </div>
       {/if}
 

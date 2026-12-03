@@ -1,8 +1,9 @@
 export type FabMode = 'full' | '2.5d';
 
 /** Geometry runs per agent: the parts agent, and each part's tool agent. */
-export const MAX_RUNS = { parts: 8, tools: 4 } as const;
-export type FabStage = 'parts' | 'tools';
+export const MAX_RUNS = { parts: 8, tools: 4, edit: 4 } as const;
+/** parts: decompose the dish; tools: one part's tools; edit: rewrite one part on request */
+export type FabStage = 'parts' | 'tools' | 'edit';
 
 export interface MeshData {
   positions: Float32Array;
@@ -24,6 +25,39 @@ export interface Bounds {
   max: [number, number, number];
 }
 
+export type Pt = [number, number];
+
+/** A placed piece of a part: which part, and which of its instances. */
+export interface PieceRef {
+  partId: string;
+  instance?: number;
+}
+
+/** A chef's direct edits to one part, applied on top of the parts script. */
+export interface PartEdit {
+  removed?: boolean;
+  name?: string;
+  material?: string;
+  color?: string;
+  /** replaces the script's placements */
+  instances?: Instance[];
+  /** stretch about the part's own origin; the base stays on z = 0 */
+  scale?: [number, number, number];
+  /** per layer index: reshaped outline (part-local mm, before scale) and/or thickness */
+  layers?: Record<number, { contours?: Pt[][]; height?: number }>;
+}
+
+export type Edits = Record<string, PartEdit>;
+
+/** Everything that defines the parts: the agent's script plus what was changed on top of it. */
+export interface PartsSource {
+  code: string;
+  mode: FabMode;
+  /** AI rewrites of single parts: code blocks run after the script, each re-registering one part */
+  patches?: Record<string, string>;
+  edits?: Edits;
+}
+
 export interface PartResult {
   id: string;
   name: string;
@@ -34,7 +68,10 @@ export interface PartResult {
   kind: 'layers' | 'solid';
   easy: boolean;
   notes: string;
-  layers: { z0: number; height: number; area: number }[];
+  /** contours: the layer outline in part-local mm before scale (what the outline editor edits) */
+  layers: { z0: number; height: number; area: number; contours: Pt[][] }[];
+  /** stretch applied by edits */
+  scale: [number, number, number];
   instances: Instance[];
   mesh: MeshData;
   stats: {
@@ -55,6 +92,8 @@ export interface PartsRun {
   logs: string[];
   parts: PartResult[];
   issues: string[];
+  /** the pieces each issue is about, index-aligned with issues */
+  issueRefs: PieceRef[][];
 }
 
 export type ToolKind = 'cutter' | 'stencil' | 'open_mold' | 'silicone_box';

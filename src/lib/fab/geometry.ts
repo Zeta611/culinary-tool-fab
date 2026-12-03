@@ -1,5 +1,5 @@
 import type { GeometryJob } from './geometry.worker.ts';
-import type { FabMode, PartsRun, ToolSpec, ToolsRun } from './types.ts';
+import type { PartsRun, PartsSource, ToolSpec, ToolsRun } from './types.ts';
 
 const TIMEOUT_MS = 60_000;
 
@@ -25,9 +25,11 @@ function run<T>(job: GeometryJob): Promise<T> {
   });
 }
 
-export const runParts = (code: string, mode: FabMode) =>
-  run<PartsRun>({ type: 'parts', code, mode });
+/** Strip Svelte proxies: jobs are structured-cloned into the worker. */
+const plain = (src: PartsSource): PartsSource => JSON.parse(JSON.stringify(src));
+
+export const runParts = (src: PartsSource) => run<PartsRun>({ type: 'parts', src: plain(src) });
 
 /** `only`: the part this tool set is for (coverage is checked for that part alone). */
-export const runTools = (code: string, mode: FabMode, specs: ToolSpec[], only?: string) =>
-  run<ToolsRun>({ type: 'tools', code, mode, specs, only });
+export const runTools = (src: PartsSource, specs: ToolSpec[], only?: string) =>
+  run<ToolsRun>({ type: 'tools', src: plain(src), specs: JSON.parse(JSON.stringify(specs)), only });
