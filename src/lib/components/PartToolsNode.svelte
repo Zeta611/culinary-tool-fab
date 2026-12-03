@@ -21,7 +21,7 @@
   const caption = $derived(
     result?.run.tools.length
       ? [
-          ...new Set(result.run.tools.map((t) => t.kind.replace('_', ' '))),
+          ...new Set(result.run.tools.map((t) => kindLabel(t.kind))),
           ...(master ? ['master'] : [])
         ].join(' · ')
       : ''
@@ -37,6 +37,22 @@
   }
 
   const fmt = (s: number[]) => s.map((v) => v.toFixed(1)).join(' × ');
+
+  const kindLabel = (kind: string) => kind.replace('_', ' ');
+  /**
+   * The kernel names tools "Cutter: Moss (layer 0)". The kind tag already says "cutter", so
+   * the row shows "Moss (layer 1)"; a prefix that says more than the kind (e.g. an
+   * encapsulating mould) stays. Display only.
+   */
+  function toolTitle(name: string, kind: string) {
+    const [, prefix, rest] = name.match(/^([^:]+): (.+)$/) ?? [];
+    const words = (prefix ?? '')
+      .toLowerCase()
+      .replaceAll('mould', 'mold')
+      .split(/[\s-]+/);
+    const said = !!rest && kind.split('_').every((w) => words.includes(w));
+    return (said ? rest : name).replace(/\(layer (\d+)\)$/, (_, n) => `(layer ${Number(n) + 1})`);
+  }
 </script>
 
 {#snippet placeholder(cls: string)}
@@ -135,9 +151,11 @@
               <ul class="list shrink-0 rounded-box border border-base-content/10">
                 {#each result.run.tools as t (t.id)}
                   <li class="list-row items-center py-2">
-                    <span class="badge badge-sm">{t.kind.replace('_', ' ')}</span>
-                    <div class="text-sm">
-                      <div class="font-medium">{t.name}</div>
+                    <div class="list-col-grow text-sm">
+                      <div class="font-medium">
+                        {toolTitle(t.name, t.kind)}
+                        <span class="badge badge-ghost badge-sm">{kindLabel(t.kind)}</span>
+                      </div>
                       <div class="text-xs text-base-content/60">
                         {fmt(t.stats.size)} mm{t.purpose ? ` · ${t.purpose}` : ''}
                       </div>
@@ -164,9 +182,11 @@
                 {/each}
                 {#if master}
                   <li class="list-row items-center py-2">
-                    <span class="badge badge-sm">master</span>
-                    <div class="text-sm">
-                      <div class="font-medium">Master: {master.name}</div>
+                    <div class="list-col-grow text-sm">
+                      <div class="font-medium">
+                        {master.name}
+                        <span class="badge badge-ghost badge-sm">master</span>
+                      </div>
                       <div class="text-xs text-base-content/60">
                         {fmt(master.stats.size)} mm · Print the part itself, seat it in the silicone box
                         and pour silicone around it. The cured silicone is the mould.
