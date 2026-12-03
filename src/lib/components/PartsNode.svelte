@@ -3,6 +3,7 @@
 
   import AgentLog from '#lib/components/AgentLog.svelte';
   import ModelViewer from '#lib/components/ModelViewer.svelte';
+  import { store } from '#lib/core.svelte.ts';
   import { editor } from '#lib/fab/editor.svelte.ts';
   import { download, toSTL } from '#lib/fab/export.ts';
   import {
@@ -150,6 +151,13 @@
       </span>
     {/if}
   </button>
+  {#if fresh && store.imagePreview && canRunParts()}
+    <!-- the next step in the flow; mode and Load stay in the dialog -->
+    <button class="btn absolute inset-x-2 bottom-2 btn-primary btn-sm" onclick={regenerate}>
+      <span class="icon-[hugeicons--sparkles] text-base" aria-hidden="true"></span>
+      Generate
+    </button>
+  {/if}
 
   <dialog bind:this={dialog} class="modal" onclose={() => (open = false)} {@attach portal}>
     <div

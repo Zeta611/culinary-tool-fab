@@ -18,6 +18,10 @@
 
   let dialog: HTMLDialogElement;
 
+  function generate() {
+    generatePromise = generateImagePreview();
+  }
+
   // fix the exit animation playing inside the node
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
@@ -57,6 +61,13 @@
       </span>
     {/if}
   </button>
+  {#if !imageURL && canGenerateImagePreview()}
+    <!-- the next step in the flow, one click away instead of behind the dialog -->
+    <button class="btn absolute inset-x-2 bottom-2 btn-primary btn-sm" onclick={generate}>
+      <span class="icon-[hugeicons--sparkles] text-base" aria-hidden="true"></span>
+      Generate
+    </button>
+  {/if}
 
   <dialog bind:this={dialog} class="modal" {@attach portal}>
     <div class="modal-box flex max-w-lg flex-col gap-4">
@@ -82,9 +93,7 @@
         <button
           class={['btn w-full btn-sm', !imageURL && 'btn-primary']}
           disabled={!canGenerateImagePreview()}
-          onclick={() => {
-            generatePromise = generateImagePreview();
-          }}
+          onclick={generate}
         >
           {#if isGeneratingImagePreview()}
             <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
