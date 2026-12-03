@@ -14,6 +14,7 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import * as THREE from 'three';
   import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
@@ -49,11 +50,34 @@
     class?: string;
   } = $props();
 
-  const SELECT = new THREE.Color('#2f7df6');
-  const FLAG = new THREE.Color('#e5484d');
+  // The stage, selection and problem colours come from the daisyUI theme, so the view
+  // follows light and dark. (The model-facing snapshots in render.ts keep a fixed stage.)
+  let probe: CanvasRenderingContext2D | null = null;
+  /** a `--color-*` theme colour as three.js reads it; painting it resolves any CSS syntax */
+  function themeColor(name: string) {
+    const css = getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`);
+    probe ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    probe.clearRect(0, 0, 1, 1);
+    probe.fillStyle = css.trim();
+    probe.fillRect(0, 0, 1, 1);
+    const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+    return new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+  }
+  const readTheme = () => ({
+    stage: themeColor('base-200'),
+    ink: themeColor('base-content'),
+    select: themeColor('primary'),
+    flag: themeColor('error')
+  });
+  let theme = $state.raw(readTheme());
+  $effect(() => {
+    const dark = matchMedia('(prefers-color-scheme: dark)');
+    const update = () => (theme = readTheme());
+    dark.addEventListener('change', update);
+    return () => dark.removeEventListener('change', update);
+  });
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#f4f4f2');
   scene.add(new THREE.HemisphereLight('#ffffff', '#8a8a80', 1.6));
   const sun = new THREE.DirectionalLight('#ffffff', 2.2);
   sun.position.set(-0.6, -1, 1.4);
@@ -103,18 +127,36 @@
     controls.target.copy(box.getCenter(new THREE.Vector3()));
     controls.update();
     const size = box.getSize(new THREE.Vector3());
-    const extent = Math.ceil((Math.max(size.x, size.y) * 1.6) / 20) * 20;
+    gridExtent = Math.ceil((Math.max(size.x, size.y) * 1.6) / 20) * 20;
+    placeGrid();
+    draw();
+  }
+
+  let gridExtent = 0;
+  /** the plate grid: faint lines of the theme's ink on its stage */
+  function placeGrid() {
     if (grid) {
       scene.remove(grid);
       grid.geometry.dispose();
       (grid.material as THREE.Material).dispose();
+      grid = null;
     }
-    grid = new THREE.GridHelper(extent, extent / 10, '#c9c9c2', '#e2e2dc');
+    if (!gridExtent) return;
+    const { stage, ink } = theme;
+    const axis = stage.clone().lerp(ink, 0.18);
+    const line = stage.clone().lerp(ink, 0.08);
+    grid = new THREE.GridHelper(gridExtent, gridExtent / 10, axis, line);
     grid.rotation.x = Math.PI / 2;
     grid.position.set(0, 0, -0.05);
     scene.add(grid);
-    draw();
   }
+
+  // A theme change (light and dark) repaints the stage and grid.
+  $effect(() => {
+    scene.background = theme.stage;
+    untrack(placeGrid);
+    draw();
+  });
 
   // Rebuild the content whenever the pieces or highlights change; geometry is cached per mesh.
   $effect(() => {
@@ -141,7 +183,8 @@
         side: p.envelope ? THREE.DoubleSide : THREE.FrontSide
       });
       if (!p.envelope) {
-        const tint = isSel ? SELECT : isFlag ? FLAG : isHover ? SELECT : null;
+        const { select, flag } = theme;
+        const tint = isSel ? select : isFlag ? flag : isHover ? select : null;
         if (tint) {
           mat.emissive.copy(tint);
           mat.emissiveIntensity = isSel ? 0.45 : isFlag ? 0.4 : 0.18;
@@ -156,7 +199,7 @@
         const edges = new THREE.LineSegments(
           new THREE.EdgesGeometry(mesh.geometry, 30),
           new THREE.LineBasicMaterial({
-            color: isSel ? '#2f7df6' : isHover ? '#5b9bf8' : '#7fb6c2'
+            color: isSel ? theme.select : isHover ? '#5b9bf8' : '#7fb6c2'
           })
         );
         mesh.add(edges);
