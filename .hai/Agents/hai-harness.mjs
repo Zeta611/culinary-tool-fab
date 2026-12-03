@@ -8,7 +8,6 @@ import process from "node:process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import readline from "node:readline/promises";
 
 const runFile = promisify(execFile);
 const scriptPath = fileURLToPath(import.meta.url);
@@ -19,6 +18,9 @@ const templateDirs = ["Agents", "Human"];
 // the project. Outside that folder it owns only a marked block in the project's
 // own AGENTS.md, which carries the always-loaded startup rules.
 const harnessDirectory = ".hai";
+// The project's own settings; see parseSettings. Sections and the keys this version reads.
+const settingsFile = `${harnessDirectory}/settings.json`;
+const knownSettings = { lanes: ["neverBlock"] };
 const entryFile = "AGENTS.md";
 const entryBlockSource = "scaffold/AGENTS.md";
 const blockStart = "<!-- hai-harness:start -->";
@@ -76,9 +78,11 @@ const scaffoldPaths = [
   ...[
   "Agents/check-for-update.mjs",
   "Agents/onboarding.md",
+  "Agents/lanes.md",
   "Agents/claudia.md",
   "Agents/augustus.md",
   "Agents/julius.md",
+  "Agents/worker.md",
   "Agents/athena.md",
   "Agents/hephaestus.md",
   "Agents/momus.md",
@@ -120,6 +124,11 @@ const projectStateDocs = new Set(["planning.md", "project_context.md", "design.m
 const customRolesPath = "Agents/custom/roles";
 const customSkillsPath = "Agents/custom/skills";
 const builtInRoles = ["claudia", "momus", "augustus", "julius", "athena", "hephaestus"];
+// The role Augustus and Julius share (Agents/worker.md); reserved like a built-in name.
+const reservedRoleNames = [...builtInRoles, "worker"];
+// Default-role values that mean "no default role"; never custom role names.
+// `own` is the stored value (every released CLI reads it); `none` is accepted as input.
+const noDefaultRoles = ["own", "none"];
 const shippedSkillNames = new Set(scaffoldPaths.map((item) => item.target.match(/^Agents\/skills\/([^/]+)\/SKILL\.md$/)?.[1]).filter(Boolean));
 const roleWriteLevels = ["code", "docs", "none"];
 
@@ -158,22 +167,42 @@ Captured through: none
 };
 const captureAreas = new Set(["product", "design", "process"]);
 // Same set the trail duty covers. Role docs are the ones named in the
-// onboarding role index, plus the project's custom roles. The trail, the
+// onboarding role index, the worker role they share, plus the project's custom roles. The trail, the
 // inbox, task contracts, and handoffs are excluded on purpose.
 const roleDocs = [
   ...builtInRoles.map((role) => `Agents/${role}.md`),
+  "Agents/worker.md",
   customRolesPath
 ];
 // Traced after packets already existed: an older packet has no hash for them,
 // which reads as drift until an ordinary trace acknowledgment adopts it.
-const laterTracedPaths = new Set(["Agents/momus.md", customRolesPath]);
+const laterTracedPaths = new Set(["Agents/momus.md", "Agents/worker.md", customRolesPath]);
+// The plan is not traced: recording a request there needs no trail entry. An
+// older packet's planning.md hash stays in its stored paths and is ignored.
 const tracedPaths = [
-  "Agents/planning.md",
   "Agents/project_context.md",
   "Agents/design.md",
   "Agents/designs",
   ...roleDocs
 ];
+
+// Snapshots compare physical content only, so staging or committing a noted
+// edit is not new drift. A packet acknowledged before `basis` was recorded is
+// compared under the old basis (last touching commit, index entry and content)
+// until its next note or acknowledgment records the content basis.
+const contentBasis = "content";
+const noteFlags = ["change", "why", "origin", "area", "applies"];
+const noteOrigins = ["user", "agent"];
+const noteAreas = [...captureAreas, "code"];
+const draftFlags = ["from", "kind", "as", "text"];
+// Kinds as the inbox template spells them, and the Human file each one targets.
+const draftKinds = {
+  decision: { heading: "decision", target: "Human/decisions.md" },
+  "open-question": { heading: "open question", target: "Human/open_questions.md" },
+  brief: { heading: "brief", target: "Human/brief.md" },
+  reflection: { heading: "reflection", target: "Human/reflections.md" },
+  readme: { heading: "readme", target: "README.md" }
+};
 
 // Mandatory startup context should stay current and scannable. These budgets
 // are intentionally generous; they catch history dumps without constraining
@@ -206,8 +235,11 @@ Usage:
   ${cliCommand} update            [--target <project>] [--dry-run] [--accept-upstream <path>]... [--default-role <role>]
   ${cliCommand} migrate           [--target <project>] [--dry-run]
   ${cliCommand} doctor            [--target <project>]
-  ${cliCommand} human-sync        [capture|status|init|acknowledge|checkpoint] [--target <dir>]
+  ${cliCommand} human-sync        [capture|status|init|note|draft|resolve|acknowledge|checkpoint] [--target <dir>]
     init [--migrate]
+    note --change <text> --why <text> --origin user|agent --area product|design|process|code [--applies <text>]
+    draft --from T<n>|planning[#<n>] --kind decision|open-question|brief|reflection|readme --text <text>
+    resolve --from T<n>|planning[#<n>] --kind <kind> --as approved|dropped|deferred [--text <text>]
     acknowledge --through T<n> --head <HEAD> --snapshot <digest>
     checkpoint --output <file>
   ${cliCommand} worktree create   <task-slug> [--integration <branch>] [--target <dir>]
@@ -236,7 +268,12 @@ Commands:
              roles and skills, and report cloud-sync conflict copies ("<name> <N>") without
              moving anything.
   human-sync List decision-trail entries after the inbox cursor that the user should review.
-             Read-only; makes no model or network call.
+             Read-only; makes no model or network call. note appends the next numbered entry
+             to the task trail and acknowledges the lane's traced files in one step; its
+             --change must name every traced file changed since the last acknowledgment.
+             draft records one pending inbox draft and moves the capture cursor past every
+             entry that has one; resolve records the user's answer to one draft. Neither
+             writes Human/.
   worktree   Create, inspect, or explicitly approve a native Git task lane.
              create, approve, cleanup and sweep first move redundant cloud-sync conflict
              copies ("<name> <N>") to a reversible quarantine under the Git common dir.
@@ -248,10 +285,10 @@ Options:
                        the current directory. human-sync resolves a project root to its ${harnessDirectory}/ folder.
   --force              (init only) Overwrite existing harness files.
   --dry-run            (init/update/migrate only) Show what would change without writing files.
-  --default-role <role> (init/update/migrate) Who answers a message that names no HAI role: claudia,
-                       own (the project's own AGENTS.md instructions; HAI applies only when a HAI
-                       role is named), or a custom role. Stored once in the AGENTS.md block marker.
-                       First install: own when the project already had an AGENTS.md, else claudia.
+  --default-role <role> (init/update/migrate) Who answers a message that names no HAI role:
+                       own (no default role; "none" also works: HAI applies only when a HAI role
+                       is named), claudia, or a custom role. Stored once in the AGENTS.md block
+                       marker. First install: own. Pass claudia to have Claudia answer unnamed messages.
   --accept-upstream <path>
                        (update only, repeatable) Replace this one edited core file, such as
                        Agents/onboarding.md, with the shipped version.
@@ -339,6 +376,15 @@ function parseOptions(args, allowed) {
     ["--head", "head"],
     ["--snapshot", "snapshot"],
     ["--output", "output"],
+    ["--change", "change"],
+    ["--why", "why"],
+    ["--origin", "origin"],
+    ["--area", "area"],
+    ["--applies", "applies"],
+    ["--from", "from"],
+    ["--kind", "kind"],
+    ["--as", "as"],
+    ["--text", "text"],
     ["--quarantine", "quarantine"],
     ["--default-role", "defaultRole"]
   ]);
@@ -388,7 +434,6 @@ async function init(options) {
   const layout = await layoutOf(options.target);
   if (layout.kind === "legacy" || layout.kind === "partial") throw new Error(legacyLayoutMessage(options.target, layout.kind));
   const harness = layout.harness;
-  await chooseDefaultRole(options);
   const receipt = await readReceipt(harness);
   const install = { ...options, base: options.target };
   const results = { created: [], overwritten: [], skipped: [] };
@@ -723,55 +768,32 @@ function findEntryBlock(content) {
   if (content[end] === "\n") end += 1;
   // A byte-order mark before the first marker stays in place. A marker
   // written before defaults existed means Claudia.
-  return { state: "one", start: starts[0].index + (starts[0][0].startsWith("\uFEFF") ? 1 : 0), end, defaultRole: starts[0][1] ?? "claudia" };
+  return { state: "one", start: starts[0].index + (starts[0][0].startsWith("\uFEFF") ? 1 : 0), end, defaultRole: noDefaultRoles.includes(starts[0][1]) ? "own" : starts[0][1] ?? "claudia" };
 }
 
 function describeDefault(defaultRole) {
   if (defaultRole === "claudia") return "Claudia";
-  if (defaultRole === "own") return "this project's own instructions (HAI applies only when a HAI role is named)";
+  if (defaultRole === "own") return "no HAI role: this project's own instructions govern, and HAI applies only when a HAI role is named";
   return `the custom role ${defaultRole}`;
 }
 
-// A project with no AGENTS.md of its own has no workflow to keep, so the user
-// decides whether Claudia answers unnamed messages. Only a person at a terminal
-// can answer; an agent or script is told to ask the user and pass the choice.
-async function chooseDefaultRole(options) {
-  if (options.defaultRole !== undefined) return;
-  const raw = await readOptional(path.join(options.target, entryFile));
-  const content = raw === null ? "" : raw.toString("utf8");
-  if (findEntryBlock(content).state !== "none" || withoutEntryBlock(content).trim() !== "") return;
-  const question = `This project has no ${entryFile} of its own. Should agents answer any message that names no role as Claudia, HAI-Harness's lead, who plans and builds under its rules (lanes, clean main, approvals)?`;
-  if (options.dryRun) {
-    console.log(`${question}\n(init will ask this; the dry run assumes yes.)\n`);
-    options.defaultRole = "claudia";
-    return;
-  }
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    throw new Error(`${question}\nAsk the user, then run init again with their answer; nothing was written:\n  ${upstreamCommand} init --default-role claudia   (yes: Claudia answers)\n  ${upstreamCommand} init --default-role own       (no: HAI applies only when a HAI role is named)`);
-  }
-  const prompt = readline.createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    for (;;) {
-      const answer = (await prompt.question(`${question} [y/n] `)).trim().toLowerCase();
-      if (["y", "yes"].includes(answer)) { options.defaultRole = "claudia"; break; }
-      if (["n", "no"].includes(answer)) { options.defaultRole = "own"; break; }
-    }
-  } finally {
-    prompt.close();
-  }
-}
-
-// --default-role takes claudia, own, or an existing custom role.
+// --default-role takes own (no default role; `none` is the same), claudia, or
+// an existing custom role.
 async function assertDefaultRole(projectRoot, options) {
+  const defaultRoleChoices = `own (no default role; "none" also works), claudia, or the lowercase name of a custom role in ${harnessDirectory}/${customRolesPath}/`;
   const value = options.defaultRole;
   if (value === undefined || value === "claudia" || value === "own") return;
-  if (!/^[a-z][a-z0-9-]*$/.test(value) || builtInRoles.includes(value)) {
-    throw new Error(`--default-role takes claudia, own, or the lowercase name of a custom role; "${value}" is not one.`);
+  if (value === "none") {
+    options.defaultRole = "own";
+    return;
+  }
+  if (!/^[a-z][a-z0-9-]*$/.test(value) || reservedRoleNames.includes(value)) {
+    throw new Error(`--default-role takes ${defaultRoleChoices}; "${value}" is not one.`);
   }
   for (const base of [path.join(projectRoot, harnessDirectory), projectRoot]) {
     if (await exists(path.join(base, customRolesPath, `${value}.md`))) return;
   }
-  throw new Error(`--default-role ${value}: add ${harnessDirectory}/${customRolesPath}/${value}.md first.`);
+  throw new Error(`--default-role ${value}: there is no custom role named ${value}. It takes ${defaultRoleChoices}. To make ${value} the default, add ${harnessDirectory}/${customRolesPath}/${value}.md first.`);
 }
 
 function withoutEntryBlock(content) {
@@ -791,11 +813,13 @@ async function refreshEntryBlock(projectRoot, options, { adopt, replaceWhole = f
   const raw = await readOptional(file);
   const current = raw === null ? null : raw.toString("utf8");
   const found = current === null || replaceWhole ? { state: "none" } : findEntryBlock(current);
-  if (found.state === "malformed") return { status: "malformed", installed: false };
-  // First install picks once: a project that already has its own AGENTS.md
-  // keeps its own workflow; one without gets Claudia. Later the marker decides.
-  const ownText = current !== null && !replaceWhole && withoutEntryBlock(current).trim() !== "";
-  const defaultRole = options.defaultRole ?? found.defaultRole ?? (ownText ? "own" : "claudia");
+  if (found.state === "malformed") {
+    process.exitCode = 1;
+    return { status: "malformed", installed: false };
+  }
+  // A first install never makes Claudia the default: HAI applies only when a
+  // HAI role is named, unless the user passes --default-role. Later the marker decides.
+  const defaultRole = options.defaultRole ?? found.defaultRole ?? "own";
   const block = renderEntryBlock(body.toString("utf8"), defaultRole);
   let next;
   let status;
@@ -846,10 +870,12 @@ async function doctor(options) {
     installedCliPath,
     "Agents/check-for-update.mjs",
     "Agents/onboarding.md",
+    "Agents/lanes.md",
     "Agents/project_context.md",
     "Agents/planning.md",
     "Agents/design.md",
     ...builtInRoles.map((role) => `Agents/${role}.md`),
+    "Agents/worker.md",
     "Agents/tasks/augustus.md",
     "Agents/tasks/julius.md",
     "Agents/lessons/INDEX.md",
@@ -891,10 +917,12 @@ async function doctor(options) {
   }
   const defaultRole = await entryDefault(projectRoot);
   const defaultWarnings = defaultRole && !["claudia", "own"].includes(defaultRole) && !(await exists(path.join(harness, customRolesPath, `${defaultRole}.md`)))
-    ? [`The AGENTS.md block names ${defaultRole} as the default role, but ${harnessDirectory}/${customRolesPath}/${defaultRole}.md is missing. Add it or run "${upstreamCommand} update --default-role claudia".`]
+    ? [`The AGENTS.md block names ${defaultRole} as the default role, but ${harnessDirectory}/${customRolesPath}/${defaultRole}.md is missing. Add it or run "${upstreamCommand} update --default-role own".`]
     : [];
+  const settings = await settingsReport(projectRoot);
   const warnings = [
     ...defaultWarnings,
+    ...settings.warnings,
     ...await editedCoreWarnings(projectRoot, harness),
     ...await customWarnings(projectRoot, harness),
     ...await humanSyncWarnings(harness),
@@ -904,6 +932,7 @@ async function doctor(options) {
   if (missing.length === 0 && oversized.length === 0 && !entryProblem) {
     console.log(`HAI-Harness looks installed in ${projectRoot}`);
     if (defaultRole) console.log(`Messages that name no role go to ${describeDefault(defaultRole)}.`);
+    for (const line of settings.lines) console.log(line);
     if (warnings.length > 0) {
       printWarnings(warnings);
       console.log("");
@@ -917,6 +946,7 @@ async function doctor(options) {
     for (const relativePath of missing) console.log(`  - ${relativePath}`);
   }
   if (entryProblem) console.log(`\n${entryProblem}`);
+  if (settings.lines.length > 0) console.log(`\n${settings.lines.join("\n")}`);
   if (oversized.length > 0) {
     console.log("\nOversized mandatory startup context:");
     for (const item of oversized) {
@@ -962,8 +992,17 @@ async function customWarnings(projectRoot, harness) {
     const shown = shownPath(projectRoot, harness, `${customRolesPath}/${entry.name}`);
     const slug = entry.name.slice(0, -3);
     const fields = frontmatter(await fs.readFile(path.join(rolesDirectory, entry.name), "utf8")) ?? {};
-    if (builtInRoles.includes(slug.toLowerCase()) || builtInRoles.includes((fields.name ?? "").toLowerCase())) {
+    if (!builtInRoles.includes(slug.toLowerCase()) && [slug, fields.name ?? ""].some((name) => name.toLowerCase() === "worker")) {
+      const isDefault = (await entryDefault(projectRoot)) === slug.toLowerCase();
+      warnings.push(`Custom role ${shown} is named worker, which is now the name of the role Augustus and Julius share, so agents ignore it. Rename it${isDefault ? `; it is this project's default role, so then run "${upstreamCommand} update --default-role <new name>" (or own, or claudia)` : ""}.`);
+      continue;
+    }
+    if (reservedRoleNames.includes(slug.toLowerCase()) || reservedRoleNames.includes((fields.name ?? "").toLowerCase())) {
       warnings.push(`Custom role ${shown} uses a built-in role name; agents ignore it. Rename it.`);
+      continue;
+    }
+    if (noDefaultRoles.includes(slug.toLowerCase()) || noDefaultRoles.includes((fields.name ?? "").toLowerCase())) {
+      warnings.push(`Custom role ${shown} uses a reserved name (${noDefaultRoles.join(", ")} mean "no default role"); agents ignore it. Rename it.`);
       continue;
     }
     const problems = ["name", "description", "route-when", "writes"].filter((field) => !fields[field]).map((field) => `missing ${field}`);
@@ -1113,7 +1152,7 @@ async function legacyPacketPaths(lane) {
 }
 
 async function readPacket(lane) {
-  if (!(await exists(lane.metadata))) throw new Error(`Missing task packet. Run "${cliCommand} human-sync init" in this recognized task lane (use --migrate for legacy Agents files).`);
+  if (!(await exists(lane.metadata))) throw new Error(`Missing task packet. Run "${cliCommand} human-sync init" in this recognized task lane (use --migrate for legacy Agents files); human-sync note also creates it.`);
   const packet = await readJson(lane.metadata);
   // Older packets have no hash for later traced paths. Keep their existing
   // digest/history intact; snapshot comparison reports the absent hash as
@@ -1121,7 +1160,7 @@ async function readPacket(lane) {
   const validPathHash = (name) =>
     (laterTracedPaths.has(name) && packet.acknowledged?.paths && !Object.hasOwn(packet.acknowledged.paths, name)) ||
     (typeof packet.acknowledged?.paths?.[name] === "string" && /^[0-9a-f]{64}$/.test(packet.acknowledged.paths[name]));
-  if (packet.schemaVersion !== 1 || JSON.stringify(packet.identity) !== JSON.stringify(lane.identity) || !/^[0-9a-f]{40,64}$/.test(packet.acknowledged?.head ?? "") || tracedPaths.some((name) => !validPathHash(name)) || digest(JSON.stringify(packet.acknowledged?.paths)) !== packet.acknowledged?.digest || typeof packet.trail !== "string") {
+  if (packet.schemaVersion !== 1 || JSON.stringify(packet.identity) !== JSON.stringify(lane.identity) || !/^[0-9a-f]{40,64}$/.test(packet.acknowledged?.head ?? "") || tracedPaths.some((name) => !validPathHash(name)) || digest(JSON.stringify(packet.acknowledged?.paths)) !== packet.acknowledged?.digest || ![undefined, contentBasis].includes(packet.acknowledged?.basis) || typeof packet.trail !== "string") {
     throw new Error("Invalid task packet identity or baseline; preserve it and restore this lane's verified checkpoint.");
   }
   for (const name of [decisionTrailPath, humanInboxPath]) {
@@ -1130,16 +1169,30 @@ async function readPacket(lane) {
   return packet;
 }
 
-async function tracedSnapshot(root) {
+function comparisonBasis(packet) {
+  return packet.acknowledged.basis === contentBasis ? contentBasis : "legacy";
+}
+
+function changedTracedPaths(packet, comparison) {
+  return tracedPaths.filter((name) => packet.acknowledged.paths[name] !== comparison.paths[name]);
+}
+
+// Paths changed since the last acknowledgment, compared under the packet's basis.
+async function driftedPaths(lane, packet, snapshot) {
+  const comparison = comparisonBasis(packet) === contentBasis ? snapshot : await tracedSnapshot(lane.root, "legacy");
+  return changedTracedPaths(packet, comparison);
+}
+
+async function tracedSnapshot(root, basis = contentBasis) {
   const paths = {};
   const gitRoot = await git(root, ["rev-parse", "--show-toplevel"]);
   const scope = path.relative(gitRoot, root);
   for (const name of tracedPaths) {
-    // Last touching commit catches committed changes even when their contents
-    // are subsequently reverted. Index and physical content catch dirty edits.
     const gitPath = scope ? `${scope}/${name}` : name;
-    const commit = await gitOptional(gitRoot, ["log", "-1", "--format=%H", "--", gitPath]);
-    const index = await git(gitRoot, ["ls-files", "--stage", "--", gitPath]);
+    const legacy = basis === contentBasis ? null : {
+      commit: await gitOptional(gitRoot, ["log", "-1", "--format=%H", "--", gitPath]),
+      index: await git(gitRoot, ["ls-files", "--stage", "--", gitPath])
+    };
     const files = [];
     async function visit(relative) {
       const absolute = path.join(root, relative);
@@ -1152,9 +1205,10 @@ async function tracedSnapshot(root) {
       } else if (stat.isFile()) files.push([relative, stat.mode & 0o777, digest(await fs.readFile(absolute))]);
     }
     await visit(name);
-    paths[name] = digest(JSON.stringify({ commit, index, files }));
+    paths[name] = digest(JSON.stringify(legacy ? { ...legacy, files } : { files }));
   }
-  return { head: await git(root, ["rev-parse", "HEAD"]), paths, digest: digest(JSON.stringify(paths)) };
+  const snapshot = { head: await git(root, ["rev-parse", "HEAD"]), paths, digest: digest(JSON.stringify(paths)) };
+  return basis === contentBasis ? { basis, ...snapshot } : snapshot;
 }
 
 async function savePacket(lane, packet) {
@@ -1165,51 +1219,42 @@ async function savePacket(lane, packet) {
 }
 
 async function humanSyncCommand(args) {
-  const options = parseOptions(args, new Set(["--target", "--migrate", "--through", "--head", "--snapshot", "--output"]));
+  const options = parseOptions(args, new Set(["--target", "--migrate", "--through", "--head", "--snapshot", "--output", ...[...noteFlags, ...draftFlags].map((flag) => `--${flag}`)]));
   const [action = "capture"] = options.positional;
   if (options.positional.length > 1) throw new Error("human-sync accepts one lifecycle action.");
-  if (!["capture", "status", "init", "acknowledge", "checkpoint"].includes(action)) throw new Error(`Unknown human-sync action: ${action}`);
+  if (!["capture", "status", "init", "note", "draft", "resolve", "acknowledge", "checkpoint"].includes(action)) throw new Error(`Unknown human-sync action: ${action}`);
   if (options.migrate && action !== "init") throw new Error("--migrate requires human-sync init.");
   if ((options.through || options.head || options.snapshot) && action !== "acknowledge") throw new Error("--through, --head and --snapshot require acknowledge.");
   if (options.output && action !== "checkpoint") throw new Error("--output requires checkpoint.");
+  if (noteFlags.some((flag) => options[flag] !== undefined) && action !== "note") throw new Error("--change, --why, --origin, --area and --applies require note.");
+  if (["from", "kind", "text"].some((flag) => options[flag] !== undefined) && !["draft", "resolve"].includes(action)) throw new Error("--from, --kind and --text require draft or resolve.");
+  if (options.as !== undefined && action !== "resolve") throw new Error("--as requires resolve.");
+  const note = action === "note" ? noteFields(options) : null;
+  if (action === "draft" || action === "resolve") draftSource(options, action);
   const lane = await taskPacket(await harnessRootFor(options.target));
   if (action === "init") {
-    if (await exists(lane.directory)) throw new Error("Task packet already exists; preserve it and use status or restore its checkpoint.");
-    const legacy = await legacyPacketPaths(lane);
-    const present = await Promise.all(legacy.map(exists));
-    if (present.some(Boolean) && !options.migrate) throw new Error("Legacy Agents storage exists. Use human-sync init --migrate to verify and retire it explicitly.");
-    if (options.migrate && !present.every(Boolean)) throw new Error("Migration requires both legacy Agents files; preserve partial storage and reconcile it before migration.");
-    const contents = await Promise.all([decisionTrailPath, humanInboxPath].map(async (name, index) => {
-      if (!options.migrate) return packetTemplates[name];
-      if (!(await fs.lstat(legacy[index])).isFile()) throw new Error("Legacy migration requires regular files, not symlinks.");
-      return fs.readFile(legacy[index], "utf8");
-    }));
-    readCaptureCursor(contents[1]);
-    const packet = { schemaVersion: 1, identity: lane.identity, createdAt: new Date().toISOString(), acknowledged: await tracedSnapshot(lane.root), trail: contents[0] };
-    if (options.migrate) packet.supersession = { recordedAt: new Date().toISOString(), reason: "Task-owned packet supersedes Agents provisional storage; copied and verified before retirement.", files: legacy.map((source, index) => ({ source, sha256: digest(contents[index]), content: contents[index] })) };
-    if (options.migrate) await legacyPacketPaths(lane);
-    await fs.mkdir(lane.directory, { recursive: true, mode: 0o700 });
-    for (const [index, name] of [decisionTrailPath, humanInboxPath].entries()) {
-      const destination = path.join(lane.directory, name);
-      await fs.writeFile(destination, contents[index], { mode: 0o600, flag: "wx" });
-      if (await fs.readFile(destination, "utf8") !== contents[index]) throw new Error("Packet copy verification failed; legacy files retained.");
+    if (!options.migrate && await exists(lane.directory)) {
+      const valid = await readPacket(lane).then(() => true, () => false);
+      if (!valid) throw new Error("Task packet already exists; preserve it and use status or restore its checkpoint.");
+      console.log(`Task packet already exists: ${lane.directory}. Nothing changed.`);
+      return;
     }
-    await savePacket(lane, packet); // Durable supersession receipt precedes deletion.
-    if (options.migrate) {
-      await legacyPacketPaths(lane);
-      for (const [index, source] of legacy.entries()) {
-        if (!(await fs.lstat(source)).isFile() || await fs.readFile(source, "utf8") !== contents[index]) throw new Error("Legacy storage changed during migration; packet and remaining legacy files preserved.");
-      }
-      for (const source of legacy) {
-        await legacyPacketPaths(lane);
-        await fs.unlink(source);
-      }
-    }
+    await initPacket(lane, { migrate: options.migrate });
     console.log(`Task packet initialized: ${lane.directory}`);
     return;
   }
+  if (action === "note") {
+    // A lane made by an older CLI has no packet yet; a partial one still refuses.
+    if (!(await exists(lane.directory))) {
+      await initPacket(lane);
+      console.log(`Task packet initialized (this lane had none): ${lane.directory}`);
+    }
+    return noteCommand(lane, note);
+  }
+  if (action === "draft") return draftCommand(lane, options);
+  if (action === "resolve") return resolveCommand(lane, options);
   const packet = await readPacket(lane);
-  if (action === "capture") return humanSync({ ...options, target: lane.directory });
+  if (action === "capture") return humanSync({ ...options, target: lane.directory, acknowledgedTrail: packet.trail });
   const snapshot = await tracedSnapshot(lane.root);
   if (action === "status") {
     console.log(JSON.stringify({ packet: lane.directory, identity: lane.identity, head: snapshot.head, snapshot: snapshot.digest }, null, 2));
@@ -1236,8 +1281,8 @@ async function humanSyncCommand(args) {
   const appended = trail.startsWith(packet.trail) ? trail.slice(packet.trail.length) : "";
   const priorIds = parseTrailEntries(packet.trail).map((entry) => entry.id).filter(Number.isInteger);
   const entry = parseTrailEntries(`## Entries\n${appended}`).find((item) => item.id === Number(options.through.slice(1)));
-  if (!entry || entry.id <= Math.max(0, ...priorIds) || !["date", "change", "why", "origin", "area"].every((field) => entry.fields[field]) || !["user", "agent"].includes(normalizeField(entry.fields.origin)) || !(captureAreas.has(normalizeField(entry.fields.area)) || normalizeField(entry.fields.area) === "code")) throw new Error("Acknowledgment requires a newly appended valid trace entry; edits to old trail entries or inbox drafts do not acknowledge drift.");
-  const changed = tracedPaths.filter((name) => packet.acknowledged.paths[name] !== snapshot.paths[name]);
+  if (!entry || entry.id <= Math.max(0, ...priorIds) || !["date", "change", "why", "origin", "area"].every((field) => entry.fields[field]) || !noteOrigins.includes(normalizeField(entry.fields.origin)) || !noteAreas.includes(normalizeField(entry.fields.area))) throw new Error("Acknowledgment requires a newly appended valid trace entry; edits to old trail entries or inbox drafts do not acknowledge drift.");
+  const changed = await driftedPaths(lane, packet, snapshot);
   if (changed.some((name) => !entry.fields.change.includes(name))) throw new Error("The new trace Change must name every changed traced path before acknowledging its snapshot.");
   const rechecked = await tracedSnapshot(lane.root);
   if (rechecked.head !== snapshot.head || rechecked.digest !== snapshot.digest || await fs.readFile(path.join(lane.directory, decisionTrailPath), "utf8") !== trail) throw new Error("Task state changed during acknowledgment; re-observe before retrying.");
@@ -1247,6 +1292,266 @@ async function humanSyncCommand(args) {
   console.log(`Acknowledged ${options.through} at ${snapshot.head}, snapshot ${snapshot.digest}. No Human item was approved.`);
 }
 
+// Every note flag is checked before anything is written.
+function noteFields(options) {
+  const fields = {};
+  for (const flag of noteFlags) {
+    if (options[flag] === undefined) {
+      if (flag === "applies") continue;
+      throw new Error(`human-sync note requires --${flag}.`);
+    }
+    fields[flag] = singleLine(flag, options[flag]);
+  }
+  if (!noteOrigins.includes(fields.origin)) throw new Error(`--origin must be ${noteOrigins.join(" or ")}.`);
+  if (!noteAreas.includes(fields.area)) throw new Error(`--area must be one of ${noteAreas.join(", ")}.`);
+  return fields;
+}
+
+// Packet files are read with comments stripped: an opened comment would hide later items.
+function singleLine(flag, raw) {
+  const value = raw.trim();
+  if (!value) throw new Error(`--${flag} must not be empty.`);
+  if (/[\r\n]/.test(value)) throw new Error(`--${flag} must be a single line; write it as one line.`);
+  for (const marker of ["<!--", "-->"]) if (value.includes(marker)) throw new Error(`--${flag} must not contain "${marker}"; write it in words.`);
+  return value;
+}
+
+// An opener left after comments are stripped would swallow anything appended after it.
+function hasUnclosedComment(content) {
+  return stripComments(content).includes("<!--");
+}
+
+// The commands need a trail numbered in order: every ### heading under ## Entries is
+// ### T<n>, with ids strictly increasing in file order (so no duplicates either).
+function orderProblem(entries, last = 0) {
+  for (const entry of entries) {
+    if (entry.malformed) return { entry, problem: "has no number" };
+    if (entry.id <= last) return { entry, problem: "is out of order or duplicated" };
+    last = entry.id;
+  }
+  return null;
+}
+
+// A problem after the acknowledged prefix can still be renumbered by hand; one inside it cannot.
+function trailOrderAdvice(trail, acknowledgedTrail, command) {
+  const whole = orderProblem(parseTrailEntries(trail));
+  if (!whole) return null;
+  const prefix = trail.startsWith(acknowledgedTrail) ? acknowledgedTrail : null;
+  const prefixIds = prefix === null ? [] : parseTrailEntries(prefix).map((entry) => entry.id).filter(Number.isInteger);
+  const tail = prefix === null ? null : orderProblem(parseTrailEntries(`## Entries\n${trail.slice(prefix.length)}`), Math.max(0, ...prefixIds));
+  const ids = [...stripComments(trail).matchAll(/^### T(\d+)\b/gm)].map((match) => Number(match[1]));
+  const { entry, problem } = tail ?? whole;
+  return {
+    pending: Boolean(tail),
+    message: tail
+      ? `The trail heading "${entry.heading}" ${problem}. It is not acknowledged yet: number it by hand as T${Math.max(0, ...ids) + 1}, then run ${command} again.`
+      : `The trail heading "${entry.heading}" ${problem}, inside the acknowledged trail. The commands only work on a trail numbered in order, so capture for this lane is done by hand (the manual form).`
+  };
+}
+
+function localDate(date = new Date()) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+}
+
+// One step: append the next numbered entry, then acknowledge the observed state.
+async function noteCommand(lane, fields) {
+  const packet = await readPacket(lane);
+  const trailFile = path.join(lane.directory, decisionTrailPath);
+  const trail = await fs.readFile(trailFile, "utf8");
+  if (!trail.startsWith(packet.trail)) throw new Error("The trail no longer begins with its acknowledged entries; earlier entries were edited. Nothing was written; restore them from the verified checkpoint.");
+  const sections = stripComments(trail).split(/\r?\n/).filter((line) => line.startsWith("## "));
+  if (sections.filter((line) => line.trim() === "## Entries").length !== 1 || sections.at(-1).trim() !== "## Entries") throw new Error(`${decisionTrailPath} must end with exactly one ## Entries section for note to append to. Nothing was written.`);
+  if (hasUnclosedComment(trail)) throw new Error(`${decisionTrailPath} has an unclosed "<!--". Nothing was written; close or remove it by hand first.`);
+  const order = trailOrderAdvice(trail, packet.trail, "note");
+  if (order?.pending) throw new Error(`${order.message} Nothing was written.`);
+  const snapshot = await tracedSnapshot(lane.root);
+  const changed = await driftedPaths(lane, packet, snapshot);
+  const missing = changed.filter((name) => !fields.change.includes(name));
+  if (missing.length) throw new Error(`--change must name every traced path changed since the last acknowledgment; missing: ${missing.join(", ")}. Nothing was written. Name them in --change if this note covers them; if someone else changed them, that writer records their note first.`);
+  const ids = [...stripComments(trail).matchAll(/^### T(\d+)\b/gm)].map((match) => Number(match[1]));
+  const id = `T${Math.max(0, ...ids) + 1}`;
+  const lines = [`### ${id}`, `- Date: ${localDate()}`, `- Change: ${fields.change}`, `- Why: ${fields.why}`, `- Origin: ${fields.origin}`, `- Area: ${fields.area}`];
+  if (fields.applies) lines.push(`- Applies: ${fields.applies}`);
+  const updated = `${trail}${trail.endsWith("\n") ? "\n" : "\n\n"}${lines.join("\n")}\n`;
+  await writePacketFile(lane, trailFile, updated);
+  const rechecked = await tracedSnapshot(lane.root);
+  if (rechecked.head !== snapshot.head || rechecked.digest !== snapshot.digest || await fs.readFile(trailFile, "utf8") !== updated) {
+    throw new Error(`${id} was appended but not acknowledged: the lane changed during the note. Do not run note again; run "${cliCommand} human-sync status", then "${cliCommand} human-sync acknowledge --through ${id} --head <HEAD> --snapshot <digest>" with its values. If a traced file changed that ${id} does not name, record a new note naming it instead.`);
+  }
+  packet.acknowledged = { ...snapshot, through: id, recordedAt: new Date().toISOString() };
+  packet.trail = updated;
+  await savePacket(lane, packet);
+  const kind = captureKind({ malformed: false, fields });
+  const closeout = kind === "decision" ? "At closeout it becomes a decision draft for the user's log."
+    : kind ? "At closeout it becomes an open question for the user (Agents assumed ... Confirm or change?)."
+      : reflectsApproved({ fields }) ? "It reflects an approved item; closeout drafts nothing." : "It stays in the trail only.";
+  console.log(`Recorded ${id}; ${changed.length ? `acknowledged ${changed.join(", ")}` : "no traced file changed"}.`);
+  console.log(`${closeout} No Human item was approved.`);
+}
+
+// Replace a packet file atomically, like savePacket; a leftover temporary file from a crash is never read.
+async function writePacketFile(lane, file, content) {
+  await validatePacketPaths(lane.common, lane.directory);
+  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(temporary, content, { mode: (await fs.stat(file)).mode & 0o777, flag: "wx" });
+  await fs.rename(temporary, file);
+}
+
+// --from T<n>|planning and --kind, shared by draft and resolve.
+function draftSource(options, action) {
+  for (const flag of action === "draft" ? ["from", "kind", "text"] : ["from", "kind", "as"]) {
+    if (options[flag] === undefined) throw new Error(`human-sync ${action} requires --${flag}.`);
+  }
+  const from = singleLine("from", options.from);
+  if (!/^(?:T[1-9]\d*|planning(?:#[1-9]\d*)?)$/.test(from)) throw new Error("--from must be T<n>, planning or planning#<n>.");
+  const kind = singleLine("kind", options.kind);
+  if (!Object.hasOwn(draftKinds, kind)) throw new Error(`--kind must be one of ${Object.keys(draftKinds).join(", ")}.`);
+  const outcome = action === "resolve" ? singleLine("as", options.as) : undefined;
+  if (outcome !== undefined && !["approved", "dropped", "deferred"].includes(outcome)) throw new Error("--as must be approved, dropped or deferred.");
+  if (action === "resolve" && options.text !== undefined && outcome !== "approved") throw new Error("--text is allowed only with --as approved (the user's edit of the draft).");
+  const text = options.text === undefined ? undefined : singleLine("text", options.text);
+  return { from, source: from.replace(/^planning/, "planning.md"), kind, heading: draftKinds[kind].heading, outcome, text };
+}
+
+// Drafts in the inbox's ## Drafts section, with their raw line ranges. A hand-written
+// heading counts when it reads "<kind> · from T<n>" or "from planning.md".
+function inboxDrafts(inbox) {
+  const lines = inbox.split("\n");
+  const sections = lines.map((line, index) => [line, index]).filter(([line]) => line.startsWith("## "));
+  if (sections.filter(([line]) => line.trim() === "## Drafts").length !== 1 || sections.at(-1)[0].trim() !== "## Drafts") throw new Error(`${humanInboxPath} must end with exactly one ## Drafts section. Nothing was written; reconcile it by hand.`);
+  const start = sections.at(-1)[1] + 1;
+  if (lines.slice(start).some((line) => line.includes("<!--"))) throw new Error(`${humanInboxPath} has a comment under ## Drafts. Nothing was written; remove it by hand first.`);
+  const drafts = [];
+  for (let index = start; index < lines.length; index += 1) {
+    if (!lines[index].startsWith("###")) continue;
+    let end = index + 1;
+    while (end < lines.length && !lines[end].startsWith("###") && !lines[end].startsWith("## ")) end += 1;
+    const match = lines[index].match(/^###\s+(.+?)\s+·\s+from\s+`?(T[1-9]\d*|planning(?:\.md)?(?:#[1-9]\d*)?)`?\s*$/);
+    const field = (name) => lines.slice(index, end).find((line) => line.startsWith(`- ${name}:`))?.slice(name.length + 3).trim() ?? null;
+    drafts.push({ start: index, end, heading: match ? normalizeField(match[1]) : null, source: match ? match[2].replace(/^planning(?:\.md)?/, "planning.md") : null, target: field("Target"), text: field("Draft") });
+  }
+  return { lines, drafts };
+}
+
+// The highest m such that every entry capture keeps after the cursor, up to m, has a
+// draft. Independent of file order: it stays below the smallest undrafted kept id, and
+// does not move while an unnumbered heading is after the cursor.
+function capturedThrough(trail, cursor, drafts) {
+  const drafted = new Set(drafts.map((item) => item.source));
+  const after = entriesAfterCursor(parseTrailEntries(trail), cursor);
+  if (after.some((entry) => entry.malformed)) return cursor;
+  const blocking = Math.min(Infinity, ...after.filter((entry) => captureKind(entry) && !drafted.has(`T${entry.id}`)).map((entry) => entry.id));
+  return Math.max(cursor, ...after.map((entry) => entry.id).filter((id) => id < blocking));
+}
+
+function setCaptureCursor(inbox, through) {
+  const updated = inbox.replace(/^Captured through:[ \t]*(?:`?T\d+`?|`?none`?)[ \t]*$/im, `Captured through: ${through ? `T${through}` : "none"}`);
+  if (readCaptureCursor(updated) !== through) throw new Error(`Cannot locate the "Captured through:" line in ${humanInboxPath}. Nothing was written; reconcile it by hand.`);
+  return updated;
+}
+
+async function draftCommand(lane, options) {
+  const { from, source, kind, heading, text } = draftSource(options, "draft");
+  const packet = await readPacket(lane);
+  const inboxFile = path.join(lane.directory, humanInboxPath);
+  const inbox = await fs.readFile(inboxFile, "utf8");
+  const trail = await fs.readFile(path.join(lane.directory, decisionTrailPath), "utf8");
+  for (const [name, content] of [[decisionTrailPath, trail], [humanInboxPath, inbox]]) {
+    if (hasUnclosedComment(content)) throw new Error(`${name} has an unclosed "<!--". Nothing was written; close or remove it by hand first.`);
+  }
+  // Like note: an edited acknowledged entry could change what capture keeps.
+  if (!trail.startsWith(packet.trail)) throw new Error("The trail no longer begins with its acknowledged entries; earlier entries were edited. Nothing was written; restore them from the verified checkpoint.");
+  const order = trailOrderAdvice(trail, packet.trail, "draft");
+  if (order) throw new Error(`${order.message} Nothing was written.`);
+  const cursor = readCaptureCursor(inbox);
+  const { drafts } = inboxDrafts(inbox);
+  if (drafts.some((item) => item.source === source && item.heading === heading)) throw new Error(`A ${heading} draft from ${source} is already in the inbox. Nothing was written.`);
+  const settled = from.startsWith("T") && (Array.isArray(packet.resolved) ? packet.resolved : []).find((item) => item.source === source && item.kind === heading && ["approved", "dropped"].includes(item.outcome));
+  if (settled) throw new Error(`The ${heading} draft from ${source} was already resolved as ${settled.outcome}. Nothing was written. If something changed, record a new note and draft that.`);
+  if (from.startsWith("T")) {
+    const id = Number(from.slice(1));
+    const entries = parseTrailEntries(trail);
+    const position = entries.findIndex((entry) => entry.id === id);
+    if (position === -1) throw new Error(`${from} is not a numbered entry in the trail. Nothing was written.`);
+    const drafted = new Set(drafts.map((item) => item.source));
+    for (const entry of entriesAfterCursor(entries, cursor)) {
+      if (entries.indexOf(entry) >= position) break;
+      if (captureKind(entry) && !drafted.has(`T${entry.id}`)) throw new Error(`T${entry.id} comes before ${from} and has no draft yet; draft T${entry.id} first. Nothing was written.`);
+    }
+  }
+  const target = draftKinds[kind].target;
+  const block = [`### ${heading} · from ${source}`, "- Status: pending", `- Target: ${target}`, `- Draft: ${text}`].join("\n");
+  const appended = `${inbox}${inbox.endsWith("\n") ? "\n" : "\n\n"}${block}\n`;
+  const through = capturedThrough(trail, cursor, [...drafts, { source }]);
+  const updated = through === cursor ? appended : setCaptureCursor(appended, through);
+  await writePacketFile(lane, inboxFile, updated);
+  console.log(`Drafted ${heading} from ${source} for ${target}. Captured through: ${through ? `T${through}` : "none"}. Nothing was written to Human/.`);
+}
+
+async function resolveCommand(lane, options) {
+  const { source, heading, outcome, text } = draftSource(options, "resolve");
+  const packet = await readPacket(lane);
+  if (packet.resolved !== undefined && !Array.isArray(packet.resolved)) throw new Error("Invalid task packet resolved record; preserve it and restore this lane's verified checkpoint.");
+  const inboxFile = path.join(lane.directory, humanInboxPath);
+  const inbox = await fs.readFile(inboxFile, "utf8");
+  const { lines, drafts } = inboxDrafts(inbox);
+  const matches = drafts.filter((item) => item.source === source && item.heading === heading);
+  if (matches.length === 0) throw new Error(`No ${heading} draft from ${source} is in the inbox. Nothing was written.`);
+  if (matches.length > 1) throw new Error(`${matches.length} ${heading} drafts from ${source} are in the inbox. Nothing was written; resolve them by hand.`);
+  const [draft] = matches;
+  const kept = outcome === "deferred"
+    ? lines.map((line, index) => (index > draft.start && index < draft.end && /^\s*- Status:/.test(line) ? "- Status: deferred" : line))
+    : [...lines.slice(0, draft.start), ...lines.slice(draft.end)];
+  if (outcome === "deferred" && !lines.slice(draft.start + 1, draft.end).some((line) => /^\s*- Status:/.test(line))) kept.splice(draft.start + 1, 0, "- Status: deferred");
+  let updated = kept.join("\n");
+  if (!updated.endsWith("\n")) updated += "\n";
+  const record = { source, kind: heading, outcome, draft: draft.text, ...(text === undefined ? {} : { text }), recordedAt: new Date().toISOString() };
+  packet.resolved = [...(packet.resolved ?? []), record];
+  await savePacket(lane, packet); // The record precedes the inbox change.
+  await writePacketFile(lane, inboxFile, updated);
+  const target = draft.target ?? Object.values(draftKinds).find((item) => item.heading === heading).target;
+  const next = outcome === "approved" ? `Recorded as approved. This command wrote nothing to Human/; the entry belongs in ${target} in this lane before the merge.`
+    : outcome === "dropped" ? `Dropped: the draft left the inbox${source.startsWith("T") ? "; its trail entry remains" : ""}. Nothing was written to Human/.`
+      : "Deferred: it stays in the inbox and is raised at the next intake; cleanup keeps the lane until it is resolved. Nothing was written to Human/.";
+  console.log(`Resolved the ${heading} draft from ${source}. ${next}`);
+}
+
+// Starts a packet whose baseline is the lane's current traced state. Without
+// migrate, legacy Agents files refuse (error.legacy) so nothing is adopted silently.
+async function initPacket(lane, { migrate = false } = {}) {
+  if (await exists(lane.directory)) throw new Error("Task packet already exists; preserve it and use status or restore its checkpoint.");
+  const legacy = await legacyPacketPaths(lane);
+  const present = await Promise.all(legacy.map(exists));
+  if (present.some(Boolean) && !migrate) throw Object.assign(new Error(`Legacy Agents storage exists. Use "${cliCommand} human-sync init --migrate --target ${shellWord(lane.root)}" to verify and retire it explicitly.`), { legacy: true });
+  if (migrate && !present.every(Boolean)) throw new Error("Migration requires both legacy Agents files; preserve partial storage and reconcile it before migration.");
+  const contents = await Promise.all([decisionTrailPath, humanInboxPath].map(async (name, index) => {
+    if (!migrate) return packetTemplates[name];
+    if (!(await fs.lstat(legacy[index])).isFile()) throw new Error("Legacy migration requires regular files, not symlinks.");
+    return fs.readFile(legacy[index], "utf8");
+  }));
+  readCaptureCursor(contents[1]);
+  const packet = { schemaVersion: 1, identity: lane.identity, createdAt: new Date().toISOString(), acknowledged: await tracedSnapshot(lane.root), trail: contents[0] };
+  if (migrate) packet.supersession = { recordedAt: new Date().toISOString(), reason: "Task-owned packet supersedes Agents provisional storage; copied and verified before retirement.", files: legacy.map((source, index) => ({ source, sha256: digest(contents[index]), content: contents[index] })) };
+  if (migrate) await legacyPacketPaths(lane);
+  await fs.mkdir(lane.directory, { recursive: true, mode: 0o700 });
+  for (const [index, name] of [decisionTrailPath, humanInboxPath].entries()) {
+    const destination = path.join(lane.directory, name);
+    await fs.writeFile(destination, contents[index], { mode: 0o600, flag: "wx" });
+    if (await fs.readFile(destination, "utf8") !== contents[index]) throw new Error("Packet copy verification failed; legacy files retained.");
+  }
+  await savePacket(lane, packet); // Durable supersession receipt precedes deletion.
+  if (migrate) {
+    await legacyPacketPaths(lane);
+    for (const [index, source] of legacy.entries()) {
+      if (!(await fs.lstat(source)).isFile() || await fs.readFile(source, "utf8") !== contents[index]) throw new Error("Legacy storage changed during migration; packet and remaining legacy files preserved.");
+    }
+    for (const source of legacy) {
+      await legacyPacketPaths(lane);
+      await fs.unlink(source);
+    }
+  }
+}
+
 // Advisory only. Non-task projects retain normal installation doctor behavior.
 // The primary checkout is the integration target, so uncommitted edits there block lanes.
 async function primaryCheckoutWarnings(target) {
@@ -1254,7 +1559,8 @@ async function primaryCheckoutWarnings(target) {
   if (!root) return [];
   const primary = (await listWorktrees(root).catch(() => []))[0];
   if (!primary || !samePath(root, primary.root) || !primary.branch) return [];
-  const dirty = await dirtyPaths(root);
+  const blocking = await laneBlockers(root).then((result) => result.blocking, () => uncommittedEntries(root));
+  const dirty = [...new Set(blocking.map((entry) => entry.paths[0]))].sort();
   if (dirty.length === 0) return [];
   return [`The primary checkout (${primary.branch}) has uncommitted changes: ${dirty.slice(0, 5).join(", ")}${dirty.length > 5 ? ", ..." : ""}. Have the user review and commit them; worktree create and approve refuse until it is clean.`];
 }
@@ -1268,9 +1574,10 @@ async function humanSyncWarnings(target) {
     const packet = await readPacket(lane);
     const counts = countInboxDrafts(await fs.readFile(path.join(lane.directory, humanInboxPath), "utf8"));
     if (counts.pending + counts.deferred > 0) warnings.push(`Task packet ${humanInboxPath} has ${counts.pending} pending and ${counts.deferred} deferred draft(s) awaiting the user's closeout review.`);
+    if (!(await fs.readFile(path.join(lane.directory, decisionTrailPath), "utf8")).startsWith(packet.trail)) warnings.push(`Task packet ${decisionTrailPath} no longer begins with its acknowledged entries; earlier entries were edited.`);
     const snapshot = await tracedSnapshot(lane.root);
-    const changed = tracedPaths.filter((name) => packet.acknowledged.paths[name] !== snapshot.paths[name]);
-    if (changed.length) warnings.push(`Changed with no new entry: ${changed.join(", ")}. Append the why to the task trail and explicitly acknowledge the observed HEAD/snapshot.`);
+    const changed = await driftedPaths(lane, packet, snapshot);
+    if (changed.length) warnings.push(`Changed with no new entry: ${changed.join(", ")}. Record why: ${cliCommand} human-sync note --change "<what changed in ${changed.join(", ")}>" --why "<reason>" --origin "<user|agent>" --area "<product|design|process|code>"`);
   } catch (error) { warnings.push(error.message); }
   return warnings;
 }
@@ -1282,23 +1589,26 @@ async function humanSync(options) {
   for (const [relativePath, filePath] of [[decisionTrailPath, trailFile], [humanInboxPath, inboxFile]]) {
     if (!(await exists(filePath))) throw new Error(`Missing task packet ${relativePath}; restore the verified checkpoint.`);
   }
-  const cursor = readCaptureCursor(await fs.readFile(inboxFile, "utf8"));
-  const entries = entriesAfterCursor(parseTrailEntries(await fs.readFile(trailFile, "utf8")), cursor);
+  const inbox = await fs.readFile(inboxFile, "utf8");
+  const cursor = readCaptureCursor(inbox);
+  const trail = await fs.readFile(trailFile, "utf8");
+  for (const [name, content] of [[decisionTrailPath, trail], [humanInboxPath, inbox]]) {
+    if (hasUnclosedComment(content)) console.log(`Warning: ${name} has an unclosed "<!--"; what follows it is hidden. Close or remove it by hand.`);
+  }
+  const entries = entriesAfterCursor(parseTrailEntries(trail), cursor);
   const after = cursor === 0 ? "since the trail began" : `after T${cursor}`;
+  // Read-only: a trail the commands cannot work on gets one warning line.
+  const order = trailOrderAdvice(trail, options.acknowledgedTrail ?? "", "draft");
+  if (order) console.log(`Warning: ${order.message}`);
   if (entries.length === 0) {
     console.log(`Human sync: no new trail entries ${after}.`);
     return;
   }
-  const numericIds = entries.map((entry) => entry.id).filter((id) => Number.isInteger(id));
-  const latest = numericIds.length > 0 ? Math.max(...numericIds) : null;
   const kept = entries.map((entry) => ({ entry, kind: captureKind(entry) })).filter((item) => item.kind);
-  const advance = latest === null
-    ? `number the malformed trail heading, then set "Captured through:" in ${humanInboxPath}.`
-    : `set "Captured through: T${latest}" in ${humanInboxPath}.`;
   if (kept.length === 0) {
     console.log(`Human sync: nothing to capture ${after}.`);
     console.log(`${nothingToCaptureReason(entries)}; no draft is needed.`);
-    console.log(`Next: ${advance}`);
+    console.log("Next: nothing needs doing.");
     return;
   }
   console.log(`Human sync: ${kept.length} of ${entries.length} new trail entries to capture ${after}.\n`);
@@ -1308,7 +1618,12 @@ async function humanSync(options) {
     console.log(`  Change: ${change}`);
     console.log(`  Why: ${why}`);
   }
-  console.log(`\nNext: draft each entry into ${humanInboxPath}, then ${advance}`);
+  if (order && !order.pending) {
+    console.log(`\nNext: capture this lane by hand (the manual form): write a draft for each entry under ## Drafts in ${humanInboxPath} and set "Captured through:".`);
+    return;
+  }
+  const numbering = order ? "number the heading as the warning says, then " : "";
+  console.log(`\nNext: ${numbering}record a draft for each entry, in order: ${cliCommand} human-sync draft --from T<n> --kind "<decision|open-question|brief|reflection|readme>" --text "<draft>". The cursor moves as drafts are recorded.`);
 }
 
 function entriesAfterCursor(entries, cursor) {
@@ -1477,7 +1792,7 @@ async function createWorktree(options, slug) {
   if ((await git(integrationRoot, ["branch", "--show-current"])) !== integrationBranch) {
     throw new Error("Integration worktree branch changed during inspection.");
   }
-  await assertClean(integrationRoot, `The ${integrationBranch} checkout ${dirtyIntegrationMessage}`);
+  const notBlocked = await assertIntegrationClean(integrationRoot, `The ${integrationBranch} checkout ${dirtyIntegrationMessage}`);
 
   const taskBranch = `${taskBranchPrefix}${slug}`;
   if (await localBranchExists(controlRoot, taskBranch)) throw new Error(`Task branch already exists: ${taskBranch}`);
@@ -1500,12 +1815,37 @@ async function createWorktree(options, slug) {
     throw error;
   }
 
+  if (notBlocked) console.log(notBlocked);
   console.log("Worktree ready");
   console.log(`  path:        ${taskRoot}`);
   console.log(`  branch:      ${taskBranch}`);
   console.log(`  integrates:  ${integrationBranch}`);
   console.log(`  base commit: ${baseCommit}`);
+  console.log(await createLanePacket(options.target, currentRoot, taskRoot));
   console.log("Run the project's own preview or dev command from this task worktree; review this exact lane before approval.");
+}
+
+// The lane's task packet starts with the lane, at the harness root the command
+// was run against, mapped into the lane. A failure here never undoes the lane.
+async function createLanePacket(target, primaryRoot, taskRoot) {
+  let harnessRoot = taskRoot;
+  try {
+    const relative = path.relative(await fs.realpath(primaryRoot), await fs.realpath(await harnessRootFor(target)));
+    harnessRoot = path.join(taskRoot, relative);
+    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error("the harness root is outside the primary checkout");
+    if (!(await fs.stat(path.join(harnessRoot, "Agents")).then((stat) => stat.isDirectory(), () => false))) return `No task packet: ${harnessRoot} has no Agents directory.`;
+    const lane = await taskPacket(harnessRoot);
+    // Packets outlive cleanup, so a lane re-created with the same name and base maps to its packet.
+    if (await exists(lane.directory)) {
+      if (await readPacket(lane).then(() => true, () => false)) return `Task packet continues an earlier lane with the same name and starting commit: ${lane.directory}`;
+      return `No task packet: Task packet already exists; preserve it and use status or restore its checkpoint: ${lane.directory}`;
+    }
+    await initPacket(lane);
+    return `Task packet initialized: ${lane.directory}`;
+  } catch (error) {
+    if (error.legacy) return `No task packet: legacy Agents/${decisionTrailPath} or Agents/${humanInboxPath} is in the lane. To adopt it: ${cliCommand} human-sync init --migrate --target ${shellWord(harnessRoot)}`;
+    return `No task packet: ${error.message} The lane stays; to create it: ${cliCommand} human-sync init --target ${shellWord(harnessRoot)}`;
+  }
 }
 
 async function worktreeStatus(options) {
@@ -1592,7 +1932,8 @@ async function approveWorktree(options) {
   const integrationRoot = integrationMatches[0].root;
   if ((await git(integrationRoot, ["branch", "--show-current"])) !== integrationBranch) throw new Error("Integration worktree branch changed.");
   const dirtyIntegration = `The ${integrationBranch} checkout ${dirtyIntegrationMessage} The task worktree is preserved.`;
-  await assertClean(integrationRoot, dirtyIntegration);
+  const notBlocked = await assertIntegrationClean(integrationRoot, dirtyIntegration);
+  if (notBlocked) console.log(notBlocked);
 
   await assertNoCopiesToCommit(taskRoot);
   await git(taskRoot, ["diff", "--check"], { inherit: true });
@@ -1653,10 +1994,11 @@ async function approveWorktree(options) {
     if (parents[0] !== integrationTip || parents[1] !== taskCommit) {
       throw new Error("Local merge did not record the integration tip and the exact approved task commit.");
     }
-    await assertClean(integrationRoot, dirtyIntegration);
+    await assertIntegrationClean(integrationRoot, dirtyIntegration);
     if ((await git(integrationRoot, ["rev-parse", "HEAD"])) !== integrationTip) {
       throw new Error(`${integrationBranch} moved during approval. Run approve again.`);
     }
+    await assertLaneAvoidsUncommitted(integrationRoot, integrationBranch, integrationTip, mergeCommit);
     await git(integrationRoot, ["merge", "--ff-only", mergeCommit], { inherit: true });
   } catch (error) {
     await git(taskRoot, ["merge", "--abort"]).catch(() => {});
@@ -1678,6 +2020,24 @@ async function approveWorktree(options) {
     await cleanupWorktree(controlRoot, taskBranch);
   }
   console.log("No push, pull request, remote merge, deployment, or publication was performed.");
+}
+
+// Empty: one section each, no trail entry heading, no draft, cursor none.
+// Anything unreadable or malformed counts as not empty.
+async function packetIsEmpty(directory) {
+  try {
+    const trail = await fs.readFile(path.join(directory, decisionTrailPath), "utf8");
+    const inbox = await fs.readFile(path.join(directory, humanInboxPath), "utf8");
+    const sectionCount = (content, heading) => stripComments(content).split(/\r?\n/).filter((line) => line.trim() === heading).length;
+    const counts = countInboxDrafts(inbox);
+    return sectionCount(trail, "## Entries") === 1 && sectionCount(inbox, "## Drafts") === 1
+      && counts.pending + counts.deferred === 0
+      && !sectionLines(trail, "## Entries").some((line) => line.startsWith("###"))
+      && !sectionLines(inbox, "## Drafts").some((line) => line.startsWith("###"))
+      && readCaptureCursor(inbox) === 0;
+  } catch {
+    return false;
+  }
 }
 
 // No process ownership is inferred here. The agent stops its own preview sessions
@@ -1753,7 +2113,8 @@ async function cleanupWorktree(target, branch) {
       // recoverable, but do not govern this lane's closeout.
       if (packet.identity.base !== base) continue;
       await validatePacketPaths(common, directory);
-      console.log(`Task packet retained: ${directory}`);
+      // Every lane has a packet from creation; an empty one is left in place silently.
+      if (!(await packetIsEmpty(directory))) console.log(`Task packet retained: ${directory}`);
       if (packet.schemaVersion !== 1 || packet.identity.base !== base || packet.identity.integration !== integration || typeof packet.identity.scope !== "string" || entry !== digest(`${branch}\n${base}\n${packet.identity.scope}`)) throw new Error(`Invalid task packet identity: ${directory}`);
       const inbox = await fs.readFile(path.join(directory, humanInboxPath), "utf8");
       const trail = await fs.readFile(path.join(directory, decisionTrailPath), "utf8");
@@ -1761,6 +2122,10 @@ async function cleanupWorktree(target, branch) {
         const headings = stripComments(content).split(/\r?\n/).filter((line) => line.trim() === heading);
         if (headings.length !== 1) throw new Error(`Task packet requires exactly one ${heading} section; found ${headings.length}: ${directory}`);
       }
+      for (const [content, name] of [[inbox, humanInboxPath], [trail, decisionTrailPath]]) {
+        if (hasUnclosedComment(content)) throw new Error(`Task packet ${name} has an unclosed "<!--"; needs review: ${directory}`);
+      }
+      if (orderProblem(parseTrailEntries(trail).filter((item) => !item.malformed))) throw new Error(`Task packet trail entries are out of order or duplicated; needs review: ${directory}`);
       const counts = countInboxDrafts(inbox);
       if (counts.pending + counts.deferred) throw new Error(`Task packet has ${counts.pending} pending and ${counts.deferred} deferred draft(s): ${directory}`);
       if (sectionLines(inbox, "## Drafts").some((line) => line.startsWith("###"))) throw new Error(`Task packet has unresolved draft entries: ${directory}`);
@@ -1835,6 +2200,194 @@ function assertSafeBranch(branch, missingMessage) {
 async function assertClean(root, message) {
   const status = await git(root, ["status", "--porcelain", "--untracked-files=all"]);
   if (status) throw new Error(`${message}\n${status}`);
+}
+
+// Project settings live in .hai/settings.json, which the project writes and
+// init and update never do. No file means every default. Lane commands read the
+// version committed on the integration branch, so a change counts only once it
+// is committed and a lane cannot change the rules for its own merge.
+function parseSettings(content) {
+  if (content === null) return {};
+  let settings;
+  try {
+    settings = JSON.parse(content.toString("utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    throw new Error(`${settingsFile} is not valid JSON. Fix it, or remove it to use every default.`);
+  }
+  if (settings === null || typeof settings !== "object" || Array.isArray(settings)) {
+    throw new Error(`${settingsFile} must hold one JSON object, such as { "lanes": { "neverBlock": ["notes/"] } }.`);
+  }
+  return settings;
+}
+
+async function committedSettings(root, ref = "HEAD") {
+  const content = await committedSettingsText(root, ref);
+  return content === null ? {} : parseSettings(content);
+}
+
+async function committedSettingsText(root, ref = "HEAD") {
+  if (!(await gitExitZero(root, ["cat-file", "-e", `${ref}:${settingsFile}`]))) return null;
+  return git(root, ["show", `${ref}:${settingsFile}`]);
+}
+
+// Settings this version does not know, as dotted names. They are ignored, so a
+// file written for a newer version still works; doctor reports them.
+function unknownSettings(settings) {
+  const unknown = [];
+  for (const [section, value] of Object.entries(settings)) {
+    const keys = knownSettings[section];
+    if (!keys) unknown.push(section);
+    else if (value !== null && typeof value === "object" && !Array.isArray(value)) unknown.push(...Object.keys(value).filter((key) => !keys.includes(key)).map((key) => `${section}.${key}`));
+  }
+  return unknown;
+}
+
+// lanes.neverBlock lists folders whose uncommitted files never block a lane:
+// work that lands there on its own, such as pages another session is still
+// writing. Everything else blocks as before. The harness folder and Git's own
+// never qualify, so the settings file cannot exempt itself.
+function neverBlockFolders(settings) {
+  const lanes = settings.lanes;
+  if (lanes === undefined) return [];
+  if (lanes === null || typeof lanes !== "object" || Array.isArray(lanes)) throw new Error(`${settingsFile}: "lanes" must be an object, such as { "neverBlock": ["notes/"] }.`);
+  const list = lanes.neverBlock ?? [];
+  if (!Array.isArray(list)) throw new Error(`${settingsFile}: "lanes.neverBlock" must be a list of folders.`);
+  return [...new Set(list.map((entry) => {
+    const folder = typeof entry === "string" ? entry.trim().replace(/\/+$/, "") : "";
+    const parts = folder.split("/");
+    if (!folder || folder.includes("\\") || parts.some((part) => part === "" || part === "." || part === "..") || [harnessDirectory, ".git"].includes(parts[0])) {
+      throw new Error(`${settingsFile}: ${JSON.stringify(entry)} is not a folder of this project that lanes may ignore. Name a folder inside the project, outside ${harnessDirectory}/ and .git/, such as "notes/".`);
+    }
+    return `${folder}/`;
+  }))];
+}
+
+// Uncommitted entries as { code, paths }, read NUL-separated so names with spaces
+// or non-ASCII letters stay exact. A rename or copy carries both of its names.
+async function uncommittedEntries(root) {
+  const tokens = await gitNul(root, ["status", "--porcelain", "-z", "--untracked-files=all"]);
+  const entries = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const code = tokens[index].slice(0, 2);
+    const paths = [tokens[index].slice(3)];
+    if (/[RC]/.test(code)) paths.push(tokens[index += 1]);
+    entries.push({ code, paths });
+  }
+  return entries;
+}
+
+const unmergedCode = /U|AA|DD/;
+const shownEntry = (entry) => `${entry.code} ${entry.paths.length > 1 ? `${entry.paths[1]} -> ` : ""}${entry.paths[0]}`;
+
+// Splits the uncommitted entries of an integration checkout into those that
+// block a lane and those wholly inside the project's never-block folders,
+// counted per folder.
+async function laneBlockers(root) {
+  let folders;
+  try {
+    folders = neverBlockFolders(await committedSettings(root));
+  } catch (error) {
+    throw new Error(`${error.message} Lane commands read the committed file, so commit the fix.`);
+  }
+  const blocking = [];
+  const ignored = new Map();
+  // A merge left unfinished is never work that lands by itself: then everything blocks.
+  const midMerge = await gitExitZero(root, ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"]);
+  for (const entry of await uncommittedEntries(root)) {
+    const inside = entry.paths.map((file) => folders.find((folder) => file.startsWith(folder)));
+    if (inside.every(Boolean) && !midMerge && !unmergedCode.test(entry.code)) ignored.set(inside[0], (ignored.get(inside[0]) ?? 0) + 1);
+    else blocking.push(entry);
+  }
+  return { blocking, ignored };
+}
+
+// Throws when anything blocks; otherwise returns the line to print when the
+// project's setting let uncommitted files through, or "" when there were none.
+async function assertIntegrationClean(root, message) {
+  const { blocking, ignored } = await laneBlockers(root);
+  if (blocking.length > 0) throw new Error(`${message}\n${blocking.map(shownEntry).join("\n")}`);
+  if (ignored.size === 0) return "";
+  const folders = [...ignored].sort(([left], [right]) => left.localeCompare(right)).map(([folder, count]) => `${folder} (${count})`);
+  return `Not blocked by uncommitted files in ${folders.join(", ")}: this project's ${settingsFile} lists ${ignored.size === 1 ? "that folder" : "those folders"} under lanes.neverBlock.`;
+}
+
+// Never-block folders may hold uncommitted files, so a lane that changes one of
+// them stops here with the reason, before Git would refuse the fast-forward.
+async function assertLaneAvoidsUncommitted(integrationRoot, integrationBranch, fromCommit, toCommit) {
+  // Compared without letter case and by folder, so a lane file that would land
+  // on, inside or around an uncommitted one is caught on any filesystem.
+  const key = (file) => file.replace(/\/+$/, "").toLowerCase();
+  const prefixes = (name) => name.split("/").map((part, index, parts) => parts.slice(0, index + 1).join("/"));
+  const uncommitted = new Set();
+  const around = new Set();
+  for (const file of (await uncommittedEntries(integrationRoot)).flatMap((entry) => entry.paths)) {
+    uncommitted.add(key(file));
+    for (const prefix of prefixes(key(file))) around.add(prefix);
+  }
+  if (uncommitted.size === 0) return;
+  const overlap = (await gitNul(integrationRoot, ["diff", "--name-only", "--no-renames", "-z", fromCommit, toCommit]))
+    .filter((file) => around.has(key(file)) || prefixes(key(file)).some((prefix) => uncommitted.has(prefix)));
+  if (overlap.length === 0) return;
+  throw new Error(`This lane changes files that have uncommitted changes in the ${integrationBranch} checkout: ${overlap.slice(0, 5).join(", ")}${overlap.length > 5 ? ", ..." : ""}. Have the user review and commit them first; nothing was integrated.`);
+}
+
+// What doctor says about the project's settings: the ones lanes use (those
+// committed on the branch lanes integrate into), and anything invalid, unknown
+// or different in the file on disk.
+async function settingsReport(projectRoot) {
+  const report = { lines: [], warnings: [] };
+  const check = (content, label) => {
+    try {
+      const settings = parseSettings(content);
+      const unknown = unknownSettings(settings);
+      if (unknown.length > 0) report.warnings.push(`${settingsFile}${label} has settings this version does not know and ignores: ${unknown.join(", ")}. Check the spelling against the README's Project settings section.`);
+      return neverBlockFolders(settings);
+    } catch (error) {
+      report.warnings.push(label ? error.message.replace(settingsFile, `${settingsFile}${label}`) : error.message);
+      return null;
+    }
+  };
+  const effect = (folders, state = "") => {
+    if (folders?.length > 0) report.lines.push(`Project settings (${settingsFile}): uncommitted files in ${folders.join(", ")} do not block lanes.${state}`);
+  };
+  let working;
+  try {
+    working = (await readOptional(path.join(projectRoot, settingsFile)))?.toString("utf8") ?? null;
+  } catch (error) {
+    report.warnings.push(`${settingsFile} could not be read (${error.code ?? error.message}). It must be a file holding one JSON object.`);
+    return report;
+  }
+  const root = await gitOptional(projectRoot, ["rev-parse", "--show-toplevel"]);
+  const atRoot = root && samePath(await fs.realpath(root), await fs.realpath(projectRoot));
+  if (!atRoot) {
+    if (working !== null) effect(check(working, ""), root ? ` Lane commands read settings only from ${harnessDirectory}/ at the repository root (${root}), so this has no effect here.` : " Lanes need a Git repository, so this has no effect yet.");
+    return report;
+  }
+  // In a task lane the settings that count are the integration branch's.
+  const branch = await gitOptional(root, ["branch", "--show-current"]);
+  const keys = metadataKeysForBranch(branch);
+  const integration = keys ? await gitOptional(root, ["config", "--get", `branch.${branch}.${keys.integration}`]) : "";
+  const ref = integration ? `refs/heads/${integration}` : "HEAD";
+  const committed = await committedSettingsText(root, ref).catch(() => null);
+  const same = (working ?? "").replace(/^\uFEFF/, "").trim() === (committed ?? "").replace(/^\uFEFF/, "").trim();
+  const version = integration ? `the version committed on ${integration}` : "the committed version";
+  if (committed !== null) effect(check(committed, same ? "" : ` (${version})`));
+  if (same) return report;
+  if (working !== null) check(working, committed === null ? "" : " (the file here)");
+  report.lines.push(working === null
+    ? `${settingsFile} is missing here; lanes use ${version}.`
+    : `${settingsFile} here ${committed === null ? `is not committed${integration ? ` on ${integration}` : ""}` : `differs from ${version}`}, and lanes use only ${integration ? `what is committed on ${integration}` : "the committed one: the change counts after the user reviews and commits it"}.`);
+  return report;
+}
+
+// Git output that is NUL-separated, as its non-empty fields, untrimmed.
+async function gitNul(root, args) {
+  try {
+    const result = await runFile("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+    return result.stdout.split("\0").filter(Boolean);
+  } catch (error) {
+    throw new Error(`git ${args.join(" ")} failed: ${error.stderr?.trim() || error.message}`);
+  }
 }
 
 async function listWorktrees(root) {
@@ -1964,7 +2517,13 @@ async function planConflictSweep(scope) {
   };
   for (const rel of await findGitConflictCopies(scope.common)) await consider(await decideGitCopy(scope, rel));
   for (const root of scope.roots) {
-    for (const rel of await findTreeConflictCopies(root)) await consider(await decideTreeCopy(root, rel));
+    // Outside a task lane, files in a project's never-block folders are someone's
+    // work in progress: never moved, never reported. In a lane a copy is still a copy.
+    const inLane = metadataKeysForBranch(await gitOptional(root, ["branch", "--show-current"]));
+    const leave = inLane ? [] : await committedSettings(root).then(neverBlockFolders).catch(() => []);
+    for (const rel of await findTreeConflictCopies(root)) {
+      if (!leave.some((folder) => rel.startsWith(folder))) await consider(await decideTreeCopy(root, rel));
+    }
   }
   return plan;
 }
@@ -2321,7 +2880,7 @@ function entrySummary(entry) {
     malformed: `${entryFile} has duplicate or unbalanced HAI-Harness markers and was left unchanged. Keep exactly one ${blockStart} … ${blockEnd} pair, then run update.`,
     noSource: `${entryFile} was left unchanged: this package has no ${entryBlockSource}.`
   }[entry?.status] ?? "";
-  return entry?.defaultRole ? `${text}\nMessages that name no role go to ${describeDefault(entry.defaultRole)}. To change this once: ${upstreamCommand} update --default-role claudia|own|<custom role>` : text;
+  return entry?.defaultRole ? `${text}\nMessages that name no role go to ${describeDefault(entry.defaultRole)}. To change this once: ${upstreamCommand} update --default-role own|claudia|<custom role>` : text;
 }
 
 function printMigrateSummary(root, options, moves, results, report) {
