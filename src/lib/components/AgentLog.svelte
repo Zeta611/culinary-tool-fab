@@ -24,7 +24,7 @@
 {/if}
 
 {#if agent.cost > 0 || note}
-  <div class="text-xs text-base-content/50">
+  <div class="text-xs text-base-content/60">
     {note}{note && agent.cost > 0 ? ' · ' : ''}{agent.cost > 0 ? `$${agent.cost.toFixed(3)}` : ''}
   </div>
 {/if}
@@ -40,7 +40,7 @@
   <div class="rounded-box bg-base-200 p-3 text-sm whitespace-pre-wrap">{agent.summary}</div>
 {/if}
 
-<ol bind:this={log} class="flex min-h-40 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+<ol bind:this={log} class="flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto pr-1">
   {#each agent.steps as step, i (i)}
     <li class="text-sm">
       {#if step.kind === 'model'}
@@ -65,7 +65,7 @@
             ></span>
             {runLabel}
           </div>
-          {#if step.notes}<p class="mt-1 text-xs text-base-content/70">{step.notes}</p>{/if}
+          {#if step.notes}<p class="mt-1 text-xs text-base-content/60">{step.notes}</p>{/if}
           {#if step.kind === 'error'}
             <p class="mt-1 font-mono text-xs whitespace-pre-wrap text-error">{step.text}</p>
           {/if}
@@ -79,17 +79,18 @@
                   src={im.url}
                   alt={im.label}
                   title={im.label}
-                  class="aspect-square w-full rounded object-cover"
+                  class="aspect-square w-full rounded-field object-cover"
                 />
               {/each}
             </div>
           {/if}
           {#if step.code}
-            <details class="collapse-arrow collapse mt-2 bg-base-200 text-xs">
+            <!-- no fill: the run box already has the border (design.md, Containers) -->
+            <details class="collapse-arrow collapse mt-2 text-xs">
               <summary class="collapse-title min-h-0 py-2 text-base-content/60">
                 {codeLabel}
               </summary>
-              <pre class="collapse-content overflow-x-auto font-mono text-[11px]">{step.code}</pre>
+              <pre class="collapse-content overflow-x-auto font-mono text-xs">{step.code}</pre>
             </details>
           {/if}
         </div>

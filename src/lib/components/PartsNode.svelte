@@ -139,7 +139,7 @@
       {@render placeholder('size-40 rounded-none')}
     {/if}
     {#if running}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60 backdrop-blur-sm">
+      <span class="absolute inset-0 grid place-items-center bg-base-100/60">
         <span class="loading loading-md loading-spinner"></span>
       </span>
     {/if}
@@ -159,7 +159,7 @@
         {@render controls()}
       {:else}
         <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[3fr_2fr]">
-          <div class="flex min-h-0 flex-col gap-3 overflow-y-auto">
+          <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
             {#if objects && open}
               <ModelViewer {objects} class="aspect-[4/3] w-full" />
             {:else}
@@ -182,15 +182,15 @@
                       class="size-4 rounded-full border border-base-content/20"
                       style:background={p.color}
                     ></span>
-                    <div class="text-sm">
+                    <div class="list-col-grow text-sm">
                       <div class="font-medium">
                         {p.name}
-                        <span class="text-base-content/50">×{p.instances.length}</span>
-                        {#if p.envelope}<span class="badge badge-ghost badge-xs">
-                            envelope
-                          </span>{/if}
+                        <span class="text-base-content/60">×{p.instances.length}</span>
+                        {#if p.envelope}
+                          <span class="badge badge-ghost badge-sm">envelope</span>
+                        {/if}
                         {#if p.kind === 'layers'}
-                          <span class="badge badge-ghost badge-xs">
+                          <span class="badge badge-ghost badge-sm">
                             {p.layers.length} layer{p.layers.length > 1 ? 's' : ''}
                           </span>
                         {/if}
@@ -212,15 +212,15 @@
             {/if}
           </div>
 
-          <div class="flex min-h-0 flex-col gap-3">
+          <div class="flex min-h-0 flex-col gap-4">
             {@render controls()}
             {#if fabResults.accepted && !running}
-              <button class="btn btn-secondary btn-sm" onclick={openEditor}>
+              <button class="btn btn-sm" onclick={openEditor}>
                 <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"></span>
                 Edit dish
               </button>
               <button
-                class="btn btn-outline btn-sm"
+                class="btn btn-sm"
                 disabled={anyToolAgentBusy()}
                 onclick={() => runAllToolAgents()}
               >

@@ -214,7 +214,7 @@
   </svg>
 
   <div class="flex items-center gap-2 text-xs">
-    <span class="text-base-content/60">Brush</span>
+    <span class="w-14 text-base-content/60">Brush</span>
     <input
       type="range"
       class="range flex-1 range-xs"

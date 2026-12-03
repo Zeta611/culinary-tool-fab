@@ -43,7 +43,7 @@
       {@render placeholder()}
     {/if}
     <span
-      class="absolute right-1.5 bottom-1.5 grid size-6 place-items-center rounded-full bg-base-100 text-base-content/70 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+      class="absolute right-1.5 bottom-1.5 grid size-6 place-items-center rounded-full bg-base-100 text-base-content/60 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
       aria-hidden="true"
     >
       <span class="icon-[hugeicons--pencil-edit-02] text-sm"></span>
