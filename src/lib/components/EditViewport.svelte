@@ -436,7 +436,7 @@
     'block touch-none rounded-box',
     dragging
       ? 'cursor-grabbing'
-      : hovered && selected?.startsWith(`${hovered}#`)
+      : hovered && !locked && selected?.startsWith(`${hovered}#`)
         ? 'cursor-grab'
         : hovered
           ? 'cursor-pointer'
