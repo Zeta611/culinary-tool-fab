@@ -29,10 +29,10 @@
 {/snippet}
 
 <div
-  class="card overflow-hidden border-base-content/20 bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20"
+  class="card overflow-hidden border-base-content/20 bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary"
 >
   <button
-    class="group relative block cursor-pointer"
+    class="group relative block cursor-pointer outline-hidden"
     title="Edit image inspiration"
     aria-label="Edit image inspiration"
     onclick={() => dialog.showModal()}
