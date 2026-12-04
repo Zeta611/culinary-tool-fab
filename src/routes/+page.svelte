@@ -244,7 +244,7 @@
         {/each}
       </ul>
     </Panel>
-    <Controls />
+    <Controls position="top-left" showLock={false} />
     <FitViewOnChange key={fabResults.accepted?.map((p) => p.id).join() ?? ''} />
   </SvelteFlow>
 </div>
