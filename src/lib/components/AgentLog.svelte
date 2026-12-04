@@ -9,16 +9,24 @@
   }: { agent: AgentState; runLabel: string; codeLabel: string; note?: string } = $props();
 
   let log: HTMLElement | undefined = $state();
+  /** follow new steps only while the reader is at the end; never pull them away from what they read */
+  let following = true;
 
   $effect(() => {
     void agent.steps.length;
-    log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' });
+    if (!log || !following) return;
+    log.scrollTop = log.scrollHeight;
   });
 </script>
 
 {#if agent.status === 'running' || agent.status === 'queued'}
   <div class="flex items-center gap-2 text-xs text-base-content/60">
-    <span class="loading loading-xs loading-dots" aria-hidden="true"></span>
+    <span
+      class={agent.status === 'queued'
+        ? 'icon-[hugeicons--hourglass]'
+        : 'loading loading-xs loading-dots'}
+      aria-hidden="true"
+    ></span>
     {agent.status === 'queued' ? 'Queued…' : agent.phase}
   </div>
 {/if}
@@ -40,7 +48,11 @@
   <div class="rounded-box bg-base-200 p-3 text-sm whitespace-pre-wrap">{agent.summary}</div>
 {/if}
 
-<ol bind:this={log} class="flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+<ol
+  bind:this={log}
+  onscroll={() => log && (following = log.scrollHeight - log.scrollTop - log.clientHeight < 48)}
+  class="flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto pr-1"
+>
   {#each agent.steps as step, i (i)}
     <li class="text-sm">
       {#if step.kind === 'model'}

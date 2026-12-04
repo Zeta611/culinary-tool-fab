@@ -82,9 +82,15 @@
       {@render placeholder('size-40')}
     {/if}
     {#if busy}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60">
-        <span class={['loading', agent?.status === 'queued' ? 'loading-dots' : 'loading-spinner']}
-        ></span>
+      <span
+        class="absolute inset-0 grid place-items-center bg-base-100/60 transition-opacity duration-200 starting:opacity-0"
+      >
+        {#if agent?.status === 'queued'}
+          <span class="icon-[hugeicons--hourglass] text-2xl text-base-content/60" title="Queued"
+          ></span>
+        {:else}
+          <span class="loading loading-spinner"></span>
+        {/if}
       </span>
     {/if}
     {#if caption}

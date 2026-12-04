@@ -238,20 +238,27 @@
       >
         <span class="icon-[hugeicons--center-focus] text-base" aria-hidden="true"></span>
       </button>
-      {#if editor.checking}
-        <span class="flex items-center gap-1 text-xs text-base-content/60">
-          <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
-          Checking…
-        </span>
-      {:else if run}
+      {#if run}
+        <!-- A re-check usually takes ~300 ms: the last verdict holds still, and only a slow
+           check (over 500 ms) dims it and shows the spinner. -->
         <span
-          class={['text-xs', run.issues.length ? 'text-warning' : 'text-success']}
+          class={[
+            'text-xs transition-opacity duration-150',
+            run.issues.length ? 'text-warning' : 'text-success',
+            editor.checking && 'opacity-50 delay-500'
+          ]}
           title="Makeability check"
         >
           {run.issues.length
             ? `${run.issues.length} issue${run.issues.length > 1 ? 's' : ''}`
             : 'Makeable'}
         </span>
+      {/if}
+      {#if editor.checking}
+        <span
+          class="loading loading-xs loading-spinner text-base-content/60 transition-opacity delay-500 duration-150 starting:opacity-0"
+          aria-label="Checking"
+        ></span>
       {/if}
       <div class="ml-auto flex gap-2">
         <button class="btn btn-ghost btn-sm" onclick={cancel}>Cancel</button>
