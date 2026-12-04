@@ -723,8 +723,12 @@
             >
               Undo all hand edits
             </button>
+            <!-- red only while it can act: a disabled button keeps daisyUI's disabled look -->
             <button
-              class="btn flex-1 btn-ghost text-error btn-sm"
+              class={[
+                'btn flex-1 btn-ghost btn-sm',
+                !(shapeLocked || editor.aiBusy) && 'text-error'
+              ]}
               disabled={shapeLocked || editor.aiBusy}
               title={shapeLocked ? 'Its tools are being designed' : undefined}
               onclick={() => editor.removePart(id)}
