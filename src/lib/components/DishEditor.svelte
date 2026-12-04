@@ -9,6 +9,8 @@
   let dialog: HTMLDialogElement;
   let viewport: EditViewport | undefined = $state();
   let request = $state('');
+  /** the issue the chef is pointing at in the list: its pieces turn red in the view */
+  let focusedIssue: number | null = $state(null);
 
   $effect(() => {
     if (editor.open && !dialog.open) dialog.showModal();
@@ -45,6 +47,42 @@
   );
 
   const flagged = $derived(new Set(run?.issueRefs.flat().map(pieceKey) ?? []));
+  const focused = $derived(
+    new Set(focusedIssue == null ? [] : (run?.issueRefs[focusedIssue] ?? []).map(pieceKey))
+  );
+  const nameOf = (p: PartResult) => editor.edit(p.id).name ?? p.name;
+
+  /** A piece as the chef knows it: its part's name, and which piece when there are several. */
+  function pieceName(key: string) {
+    const [id, k] = key.split('#');
+    const p = run?.parts.find((x) => x.id === id);
+    if (!p) return key;
+    return editor.instances(p).length > 1 ? `${nameOf(p)} piece ${Number(k) + 1}` : nameOf(p);
+  }
+
+  /** The kernel words issues for the parts agent (ids, mm3); say them in the chef's terms. */
+  function describe(text: string) {
+    const env = run?.parts.find((p) => p.envelope);
+    const box = env ? nameOf(env) : 'the envelope';
+    const mm3 = (v: string) => `${fmt(Number(v))} mm³`;
+    let m;
+    if ((m = text.match(/^overlap (\S+) x (\S+): ([\d.]+) mm3$/))) {
+      const [a, b] = [m[1].split('#'), m[2].split('#')];
+      const same = a[0] === b[0] && run?.parts.find((p) => p.id === a[0]);
+      const who = same
+        ? `${nameOf(same)} pieces ${Number(a[1]) + 1} and ${Number(b[1]) + 1}`
+        : `${pieceName(m[1])} and ${pieceName(m[2])}`;
+      return `${who} overlap by ${mm3(m[3])}`;
+    }
+    if ((m = text.match(/^(\S+) pokes out of the envelope by ([\d.]+) mm3$/)))
+      return `${pieceName(m[1])} pokes out of ${box} by ${mm3(m[2])}`;
+    if ((m = text.match(/^(\S+) is (-?[\d.]+) mm from an envelope face \(margin ([\d.]+) mm\)$/)))
+      return `${pieceName(m[1])} is ${fmt(Math.max(0, Number(m[2])))} mm from the edge of ${box} (needs ${m[3]} mm)`;
+    return text.replace(/\b\w+#\d+\b/g, pieceName);
+  }
+  /** part warnings count layers from 0; the inspector counts them from 1 */
+  const describeWarning = (w: string) =>
+    w.replace(/\blayer (\d+)\b/, (_, n) => `Layer ${Number(n) + 1}`);
   const issueCount = (id: string) =>
     (run?.issueRefs.filter((refs) => refs.some((r) => r.partId === id)).length ?? 0) +
     (run?.parts.find((p) => p.id === id)?.warnings.length ?? 0);
@@ -308,8 +346,8 @@
         {/each}
       </ul>
 
-      <!-- viewport -->
-      <div class="flex min-h-0 flex-col gap-2">
+      <!-- viewport; problems float on it, so the view does not jump when they come and go -->
+      <div class="relative flex min-h-0 flex-col">
         {#if editor.open}
           <EditViewport
             bind:this={viewport}
@@ -317,6 +355,7 @@
             selected={sel ? pieceKey(sel) : null}
             hovered={editor.hovered?.partId ?? null}
             {flagged}
+            {focused}
             tool={editor.tool}
             onpick={select}
             onhover={(r) => (editor.hovered = r)}
@@ -326,21 +365,33 @@
           />
         {/if}
         {#if editor.error}
-          <div role="alert" class="alert alert-soft text-xs alert-error">
+          <div
+            role="alert"
+            class="absolute inset-x-2 bottom-2 alert alert-soft text-xs alert-error shadow-sm"
+          >
+            <span class="icon-[hugeicons--alert-circle] text-base" aria-hidden="true"></span>
             <span>This change cannot be built: {editor.error}. Undo it or change it back.</span>
           </div>
         {:else if run?.issues.length}
-          <div role="alert" class="alert alert-soft py-2 text-xs alert-warning">
-            <ul class="max-h-24 w-full overflow-y-auto">
+          <div
+            role="status"
+            class="absolute bottom-2 left-2 alert max-w-md items-start alert-soft py-2 text-xs alert-warning shadow-sm"
+          >
+            <span class="icon-[hugeicons--alert-02] text-base" aria-hidden="true"></span>
+            <ul class="max-h-32 overflow-y-auto" aria-label="Makeability issues">
               {#each run.issues as issue, i (issue)}
-                {@const ref = run.issueRefs[i]?.[0]}
+                {@const refs = run.issueRefs[i] ?? []}
                 <li>
                   <button
                     class="link text-left link-hover"
-                    disabled={!ref}
-                    onclick={() => ref && select(ref)}
+                    disabled={!refs.length}
+                    onclick={() => select(refs[0])}
+                    onmouseenter={() => (focusedIssue = i)}
+                    onmouseleave={() => (focusedIssue = null)}
+                    onfocus={() => (focusedIssue = i)}
+                    onblur={() => (focusedIssue = null)}
                   >
-                    {issue}
+                    {describe(issue)}
                   </button>
                 </li>
               {/each}
@@ -387,7 +438,9 @@
                   }}
                 />
               </label>
-              {#each part.warnings as w (w)}<p class="text-xs text-warning">{w}</p>{/each}
+              {#each part.warnings as w (w)}
+                <p class="text-xs text-warning">{describeWarning(w)}</p>
+              {/each}
             </section>
 
             <section class="flex flex-col gap-2">
