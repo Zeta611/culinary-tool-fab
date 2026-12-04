@@ -4,6 +4,7 @@
   import OutlineEditor from '#lib/components/OutlineEditor.svelte';
   import { type DragTool, editor, pieceKey } from '#lib/fab/editor.svelte.ts';
   import type { Instance, PartResult, PieceRef } from '#lib/fab/types.ts';
+  import { shortcut } from '#lib/keys.ts';
 
   let dialog: HTMLDialogElement;
   let viewport: EditViewport | undefined = $state();
@@ -212,7 +213,7 @@
       <div class="join">
         <button
           class="btn join-item btn-square btn-ghost btn-sm"
-          title="Undo (⌘Z)"
+          title={`Undo (${shortcut('Z')})`}
           aria-label="Undo"
           disabled={!editor.canUndo || editor.aiBusy}
           onclick={() => editor.undo()}
@@ -221,7 +222,7 @@
         </button>
         <button
           class="btn join-item btn-square btn-ghost btn-sm"
-          title="Redo (⇧⌘Z)"
+          title={`Redo (${shortcut('Z', { shift: true })})`}
           aria-label="Redo"
           disabled={!editor.canRedo || editor.aiBusy}
           onclick={() => editor.redo()}
@@ -533,7 +534,11 @@
                 </label>
               </div>
               <div class="flex gap-2">
-                <button class="btn flex-1 btn-sm" onclick={() => editor.duplicate(sel)} title="⌘D">
+                <button
+                  class="btn flex-1 btn-sm"
+                  onclick={() => editor.duplicate(sel)}
+                  title={shortcut('D')}
+                >
                   <span class="icon-[hugeicons--copy-01] text-base" aria-hidden="true"></span>
                   Duplicate
                 </button>
