@@ -5,6 +5,7 @@
     Background,
     BackgroundVariant,
     Controls,
+    type Edge,
     Panel,
     Position,
     SvelteFlow
@@ -13,7 +14,7 @@
 
   import AddInputNode from '#lib/components/AddInputNode.svelte';
   import DishEditor from '#lib/components/DishEditor.svelte';
-  import FitViewOnChange from '#lib/components/FitViewOnChange.svelte';
+  import FitViewOnChange, { FIT_PADDING } from '#lib/components/FitViewOnChange.svelte';
   import ImageInputNode from '#lib/components/ImageInputNode.svelte';
   import ImagePreviewNode from '#lib/components/ImagePreviewNode.svelte';
   import PartNode from '#lib/components/PartNode.svelte';
@@ -22,7 +23,7 @@
   import PlaceholderNode from '#lib/components/PlaceholderNode.svelte';
   import PrototypeNode from '#lib/components/PrototypeNode.svelte';
   import TextInputNode from '#lib/components/TextInputNode.svelte';
-  import { store } from '#lib/core.svelte.ts';
+  import { hasInputs, isGeneratingImagePreview, store } from '#lib/core.svelte.ts';
   import { editor } from '#lib/fab/editor.svelte.ts';
   import { acceptPartsScript, buildToolsFromSpecs, fab, fabResults } from '#lib/fab/fab.svelte.ts';
   import { setGraphContext } from '#lib/graph-context.ts';
@@ -46,15 +47,15 @@
     'Tool Design',
     'Culinary Prototype'
   ];
-  const current = $derived(
-    ['running', 'done', 'error'].includes(fab.prototype.status)
-      ? 4
-      : Object.keys(fab.tools).length
-        ? 3
-        : fab.parts.status !== 'idle'
-          ? 2
-          : 1
-  );
+  /** a step is done when its result exists; the current step is the one after the last done */
+  const done = $derived([
+    hasInputs(),
+    store.imagePreview !== null,
+    fabResults.accepted !== null,
+    !!fabResults.accepted?.every((p) => fabResults.tools(p.id)),
+    fabResults.prototype !== null && !fab.prototypeStale
+  ]);
+  const current = $derived(done.findLastIndex(Boolean) + 1);
 
   const GAP_X = 400;
   const GAP_Y = 300;
@@ -113,15 +114,28 @@
     }
   ]);
 
-  let edges = $state.raw([
-    {
-      id: 'add-input-preview',
-      source: 'add-input',
-      target: 'preview',
-      animated: true
-    },
-    { id: 'preview-parts', source: 'preview', target: 'parts', animated: true }
+  let edges: Edge[] = $state.raw([
+    { id: 'add-input-preview', source: 'add-input', target: 'preview' },
+    { id: 'preview-parts', source: 'preview', target: 'parts' }
   ]);
+
+  // Only the edges into a node whose job is running march; every other edge stays still.
+  const working = $derived(
+    new Set([
+      ...(isGeneratingImagePreview() ? ['preview'] : []),
+      ...(fab.parts.status === 'running' ? ['parts'] : []),
+      ...Object.entries(fab.tools)
+        .filter(([, a]) => a.status === 'running')
+        .map(([id]) => `tools:${id}`),
+      ...(fab.prototype.status === 'running' ? ['prototype'] : [])
+    ])
+  );
+  $effect(() => {
+    const next = edges.map((e) =>
+      !!e.animated === working.has(e.target) ? e : { ...e, animated: working.has(e.target) }
+    );
+    if (next.some((e, i) => e !== edges[i])) edges = next;
+  });
 
   // One part node and one tool node per accepted part; placeholders until then.
   const PLACEHOLDER_ROWS = 3;
@@ -160,19 +174,9 @@
       edges = [
         ...edges.filter((e) => !e.id.startsWith('fab:')),
         ...ids.flatMap((id) => [
-          { id: `fab:parts-${id}`, source: 'parts', target: `${part}:${id}`, animated: true },
-          {
-            id: `fab:${id}-tools`,
-            source: `${part}:${id}`,
-            target: `${tools}:${id}`,
-            animated: true
-          },
-          {
-            id: `fab:${id}-prototype`,
-            source: `${tools}:${id}`,
-            target: 'prototype',
-            animated: true
-          }
+          { id: `fab:parts-${id}`, source: 'parts', target: `${part}:${id}` },
+          { id: `fab:${id}-tools`, source: `${part}:${id}`, target: `${tools}:${id}` },
+          { id: `fab:${id}-prototype`, source: `${tools}:${id}`, target: 'prototype' }
         ])
       ];
     });
@@ -192,7 +196,7 @@
         data: {}
       }
     ];
-    edges = [...edges, { id: `${id}-preview`, source: id, target: 'preview', animated: true }];
+    edges = [...edges, { id: `${id}-preview`, source: id, target: 'preview' }];
     return id;
   }
 
@@ -216,13 +220,17 @@
     {nodeTypes}
     nodeOrigin={[0.5, 0.5]}
     fitView
+    fitViewOptions={{ padding: FIT_PADDING }}
+    minZoom={0.2}
     proOptions={{ hideAttribution: true }}
+    class="motion-reduce:[&_.animated_path]:animate-none!"
   >
     <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
 
-    <Panel position="bottom-center">
+    <!-- w-max: the labels keep one line at any width -->
+    <Panel position="bottom-center" class="w-max">
       <ul
-        class="steps rounded-full border border-base-content/10 bg-base-100/80 px-6 py-2.5 text-xs shadow-sm backdrop-blur-md"
+        class="steps rounded-box border border-base-content/10 bg-base-200 px-4 py-2 text-xs shadow-sm"
       >
         {#each STEPS as label, i (label)}
           <li
@@ -238,8 +246,8 @@
         {/each}
       </ul>
     </Panel>
-    <Controls />
-    <FitViewOnChange key={fabResults.accepted} />
+    <Controls position="top-left" showLock={false} />
+    <FitViewOnChange key={fabResults.accepted?.map((p) => p.id).join() ?? ''} />
   </SvelteFlow>
 </div>
 

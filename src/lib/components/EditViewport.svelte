@@ -14,6 +14,7 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import * as THREE from 'three';
   import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
@@ -25,6 +26,7 @@
     selected,
     hovered,
     flagged,
+    focused = new Set(),
     tool,
     onpick,
     onhover,
@@ -37,8 +39,10 @@
     selected: string | null;
     /** hovered part id: all its pieces light up */
     hovered: string | null;
-    /** pieces named in an issue */
+    /** pieces named in an issue: outlined in red */
     flagged: Set<string>;
+    /** pieces of the issue the chef is pointing at: tinted red */
+    focused?: Set<string>;
     tool: DragTool;
     onpick: (ref: PieceRef | null) => void;
     onhover: (ref: PieceRef | null) => void;
@@ -49,11 +53,34 @@
     class?: string;
   } = $props();
 
-  const SELECT = new THREE.Color('#2f7df6');
-  const FLAG = new THREE.Color('#e5484d');
+  // The stage, selection and problem colours come from the daisyUI theme, so the view
+  // follows light and dark. (The model-facing snapshots in render.ts keep a fixed stage.)
+  let probe: CanvasRenderingContext2D | null = null;
+  /** a `--color-*` theme colour as three.js reads it; painting it resolves any CSS syntax */
+  function themeColor(name: string) {
+    const css = getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`);
+    probe ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    probe.clearRect(0, 0, 1, 1);
+    probe.fillStyle = css.trim();
+    probe.fillRect(0, 0, 1, 1);
+    const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+    return new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+  }
+  const readTheme = () => ({
+    stage: themeColor('base-200'),
+    ink: themeColor('base-content'),
+    select: themeColor('primary'),
+    flag: themeColor('error')
+  });
+  let theme = $state.raw(readTheme());
+  $effect(() => {
+    const dark = matchMedia('(prefers-color-scheme: dark)');
+    const update = () => (theme = readTheme());
+    dark.addEventListener('change', update);
+    return () => dark.removeEventListener('change', update);
+  });
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#f4f4f2');
   scene.add(new THREE.HemisphereLight('#ffffff', '#8a8a80', 1.6));
   const sun = new THREE.DirectionalLight('#ffffff', 2.2);
   sun.position.set(-0.6, -1, 1.4);
@@ -71,6 +98,12 @@
   const geometry = (m: MeshData) => {
     let g = geoms.get(m);
     if (!g) geoms.set(m, (g = geometryOf(m)));
+    return g;
+  };
+  const edgeGeoms = new WeakMap<MeshData, THREE.EdgesGeometry>();
+  const edges = (m: MeshData) => {
+    let g = edgeGeoms.get(m);
+    if (!g) edgeGeoms.set(m, (g = new THREE.EdgesGeometry(geometry(m), 30)));
     return g;
   };
 
@@ -103,27 +136,42 @@
     controls.target.copy(box.getCenter(new THREE.Vector3()));
     controls.update();
     const size = box.getSize(new THREE.Vector3());
-    const extent = Math.ceil((Math.max(size.x, size.y) * 1.6) / 20) * 20;
+    gridExtent = Math.ceil((Math.max(size.x, size.y) * 1.6) / 20) * 20;
+    placeGrid();
+    draw();
+  }
+
+  let gridExtent = 0;
+  /** the plate grid: faint lines of the theme's ink on its stage */
+  function placeGrid() {
     if (grid) {
       scene.remove(grid);
       grid.geometry.dispose();
       (grid.material as THREE.Material).dispose();
+      grid = null;
     }
-    grid = new THREE.GridHelper(extent, extent / 10, '#c9c9c2', '#e2e2dc');
+    if (!gridExtent) return;
+    const { stage, ink } = theme;
+    const axis = stage.clone().lerp(ink, 0.18);
+    const line = stage.clone().lerp(ink, 0.08);
+    grid = new THREE.GridHelper(gridExtent, gridExtent / 10, axis, line);
     grid.rotation.x = Math.PI / 2;
     grid.position.set(0, 0, -0.05);
     scene.add(grid);
-    draw();
   }
+
+  // A theme change (light and dark) repaints the stage and grid.
+  $effect(() => {
+    scene.background = theme.stage;
+    untrack(placeGrid);
+    draw();
+  });
 
   // Rebuild the content whenever the pieces or highlights change; geometry is cached per mesh.
   $effect(() => {
     for (const m of meshes.values()) {
       (m.material as THREE.Material).dispose();
-      m.children.forEach((c) => {
-        (c as THREE.LineSegments).geometry.dispose();
-        ((c as THREE.LineSegments).material as THREE.Material).dispose();
-      });
+      m.children.forEach((c) => ((c as THREE.LineSegments).material as THREE.Material).dispose());
     }
     content.clear();
     meshes = new Map();
@@ -131,6 +179,7 @@
       const isSel = p.key === selected;
       const isHover = p.ref.partId === hovered;
       const isFlag = flagged.has(p.key);
+      const isFocus = focused.has(p.key);
       const mat = new THREE.MeshStandardMaterial({
         color: p.color,
         roughness: p.envelope ? 0.1 : 0.7,
@@ -140,26 +189,37 @@
         depthWrite: !p.envelope,
         side: p.envelope ? THREE.DoubleSide : THREE.FrontSide
       });
-      if (!p.envelope) {
-        const tint = isSel ? SELECT : isFlag ? FLAG : isHover ? SELECT : null;
-        if (tint) {
-          mat.emissive.copy(tint);
-          mat.emissiveIntensity = isSel ? 0.45 : isFlag ? 0.4 : 0.18;
-        }
+      // Pieces keep the colour the chef gave them: the selection and hover glow in their
+      // own colour, a problem is outlined in red, and only the issue pointed at turns red.
+      const { select, flag, ink } = theme;
+      if (!p.envelope && isFocus) {
+        mat.emissive.copy(flag);
+        mat.emissiveIntensity = 0.45;
+      } else if (!p.envelope && (isSel || isHover)) {
+        mat.emissive.set(p.color).lerp(select, 0.25);
+        mat.emissiveIntensity = isSel ? 0.3 : 0.15;
       }
       const mesh = new THREE.Mesh(geometry(p.mesh), mat);
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(placementMatrix(p.placement, p.stretch));
       mesh.renderOrder = p.envelope ? 1 : 0;
       mesh.userData = { piece: p };
-      if (p.envelope || isSel) {
-        const edges = new THREE.LineSegments(
-          new THREE.EdgesGeometry(mesh.geometry, 30),
+      if (p.envelope || isSel || isFlag) {
+        const line = new THREE.LineSegments(
+          edges(p.mesh),
           new THREE.LineBasicMaterial({
-            color: isSel ? '#2f7df6' : isHover ? '#5b9bf8' : '#7fb6c2'
+            // the envelope's own colour, a shade towards the ink, outlines the glass
+            color: isFlag
+              ? flag
+              : isSel
+                ? select
+                : new THREE.Color(p.color).lerp(ink, isHover ? 0.4 : 0.25),
+            // a problem shows through whatever hides it (an overlap is inside another piece)
+            depthTest: !isFlag
           })
         );
-        mesh.add(edges);
+        if (isFlag) line.renderOrder = 2;
+        mesh.add(line);
       }
       content.add(mesh);
       mesh.updateMatrixWorld(true);
@@ -376,7 +436,7 @@
     'block touch-none rounded-box',
     dragging
       ? 'cursor-grabbing'
-      : hovered && selected?.startsWith(`${hovered}#`)
+      : hovered && !locked && selected?.startsWith(`${hovered}#`)
         ? 'cursor-grab'
         : hovered
           ? 'cursor-pointer'

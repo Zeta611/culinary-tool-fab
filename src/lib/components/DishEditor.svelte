@@ -8,17 +8,24 @@
 
   let dialog: HTMLDialogElement;
   let viewport: EditViewport | undefined = $state();
-  let request = $state('');
+  /** what the chef asked the AI, per part: a request is about the part it was typed for */
+  const requests: Record<string, string> = $state({});
+  /** the issue the chef is pointing at in the list: its pieces turn red in the view */
+  let focusedIssue: number | null = $state(null);
 
   $effect(() => {
-    if (editor.open && !dialog.open) dialog.showModal();
-    else if (!editor.open && dialog.open) dialog.close();
+    if (editor.open && !dialog.open) {
+      for (const id in requests) delete requests[id];
+      dialog.showModal();
+    } else if (!editor.open && dialog.open) dialog.close();
   });
 
   const run = $derived(editor.run);
   const visible = $derived(run?.parts.filter((p) => !editor.edit(p.id).removed) ?? []);
   const clampScale = (v: number) => Math.min(5, Math.max(0.2, v));
   const wantScale = (id: string) => editor.edit(id).scale ?? [1, 1, 1];
+  /** the Turn slider while it is being dragged: shown live, committed on release */
+  let turning: number | null = $state(null);
 
   const pieces = $derived<Piece[]>(
     visible.flatMap((p) => {
@@ -31,13 +38,15 @@
       ];
       return editor.instances(p).map((placement, k) => {
         const ref = { partId: p.id, instance: k };
+        const key = pieceKey(ref);
+        const live = turning !== null && editor.selected && pieceKey(editor.selected) === key;
         return {
-          key: pieceKey(ref),
+          key,
           ref,
           mesh: p.mesh,
           color: e.color ?? p.color,
           envelope: p.envelope,
-          placement,
+          placement: live ? { ...placement, rotZ: turning! } : placement,
           stretch
         };
       });
@@ -45,6 +54,43 @@
   );
 
   const flagged = $derived(new Set(run?.issueRefs.flat().map(pieceKey) ?? []));
+  const focused = $derived(
+    new Set(focusedIssue == null ? [] : (run?.issueRefs[focusedIssue] ?? []).map(pieceKey))
+  );
+  const nameOf = (p: PartResult) => editor.edit(p.id).name ?? p.name;
+  const aiPart = $derived(run?.parts.find((p) => p.id === editor.aiPart));
+
+  /** A piece as the chef knows it: its part's name, and which piece when there are several. */
+  function pieceName(key: string) {
+    const [id, k] = key.split('#');
+    const p = run?.parts.find((x) => x.id === id);
+    if (!p) return key;
+    return editor.instances(p).length > 1 ? `${nameOf(p)} piece ${Number(k) + 1}` : nameOf(p);
+  }
+
+  /** The kernel words issues for the parts agent (ids, mm3); say them in the chef's terms. */
+  function describe(text: string) {
+    const env = run?.parts.find((p) => p.envelope);
+    const box = env ? nameOf(env) : 'the envelope';
+    const mm3 = (v: string) => `${fmt(Number(v))} mm³`;
+    let m;
+    if ((m = text.match(/^overlap (\S+) x (\S+): ([\d.]+) mm3$/))) {
+      const [a, b] = [m[1].split('#'), m[2].split('#')];
+      const same = a[0] === b[0] && run?.parts.find((p) => p.id === a[0]);
+      const who = same
+        ? `${nameOf(same)} pieces ${Number(a[1]) + 1} and ${Number(b[1]) + 1}`
+        : `${pieceName(m[1])} and ${pieceName(m[2])}`;
+      return `${who} overlap by ${mm3(m[3])}`;
+    }
+    if ((m = text.match(/^(\S+) pokes out of the envelope by ([\d.]+) mm3$/)))
+      return `${pieceName(m[1])} pokes out of ${box} by ${mm3(m[2])}`;
+    if ((m = text.match(/^(\S+) is (-?[\d.]+) mm from an envelope face \(margin ([\d.]+) mm\)$/)))
+      return `${pieceName(m[1])} is ${fmt(Math.max(0, Number(m[2])))} mm from the edge of ${box} (needs ${m[3]} mm)`;
+    return text.replace(/\b\w+#\d+\b/g, pieceName);
+  }
+  /** part warnings count layers from 0; the inspector counts them from 1 */
+  const describeWarning = (w: string) =>
+    w.replace(/\blayer (\d+)\b/, (_, n) => `Layer ${Number(n) + 1}`);
   const issueCount = (id: string) =>
     (run?.issueRefs.filter((refs) => refs.some((r) => r.partId === id)).length ?? 0) +
     (run?.parts.find((p) => p.id === id)?.warnings.length ?? 0);
@@ -64,11 +110,17 @@
     return part.stats.size.map((v, k) => (v * clampScale(want[k])) / part.scale[k]);
   });
 
-  const TOOLS: { id: DragTool; label: string; icon: string; key: string }[] = [
-    { id: 'move', label: 'Move', icon: 'icon-[hugeicons--move]', key: 'M' },
-    { id: 'turn', label: 'Turn', icon: 'icon-[hugeicons--rotate-clockwise]', key: 'T' },
-    { id: 'lift', label: 'Lift', icon: 'icon-[hugeicons--arrow-up-down]', key: 'L' }
+  const TOOLS: { id: DragTool; label: string; key: string }[] = [
+    { id: 'move', label: 'Move', key: 'M' },
+    { id: 'turn', label: 'Turn', key: 'T' },
+    { id: 'lift', label: 'Lift', key: 'L' }
   ];
+
+  /** A turn in the slider's range (-180..180]: 200° shows and edits as -160°, the same pose. */
+  const inRange = (deg: number) => {
+    const d = (((deg % 360) + 360) % 360) - 360;
+    return d <= -180 ? d + 360 : d;
+  };
 
   let keepProportions = $state(true);
 
@@ -140,7 +192,17 @@
 
   function select(ref: PieceRef | null) {
     if (ref?.partId !== editor.selected?.partId) editor.outlineLayer = null;
+    turning = null;
     editor.selected = ref;
+  }
+
+  const canAsk = (id: string) =>
+    !!requests[id]?.trim() && !editor.aiBusy && !editor.toolsBusy(id) && !editor.error;
+
+  async function ask(id: string) {
+    if (!canAsk(id)) return;
+    await editor.askAI(id, requests[id]);
+    if (editor.ai.status === 'done' && editor.aiPart === id) requests[id] = '';
   }
 
   function cancel() {
@@ -164,7 +226,13 @@
     } else if (mod && e.key.toLowerCase() === 'd' && sel) {
       e.preventDefault();
       editor.duplicate(sel);
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !deleteLocked) {
+    } else if (
+      (e.key === 'Delete' || e.key === 'Backspace') &&
+      sel &&
+      !deleteLocked &&
+      // a focused control (a problem link, a button) is not the piece: the key is not for it
+      !t.closest('button, a[href], summary, [role="button"]')
+    ) {
       e.preventDefault();
       editor.remove(sel);
     } else if (!mod && !e.altKey) {
@@ -194,7 +262,7 @@
     setTimeout(() => editor.open && !dialog.open && dialog.showModal());
   }}
 >
-  <div class="modal-box flex h-[92vh] w-[96vw] max-w-[96rem] flex-col gap-3 p-4">
+  <div class="modal-box flex h-[92vh] w-[96vw] max-w-[96rem] flex-col gap-4 p-4">
     <header class="flex flex-wrap items-center gap-2">
       <h3 class="mr-2 text-lg font-semibold">Edit dish</h3>
       <div class="join" role="radiogroup" aria-label="Drag to">
@@ -238,14 +306,27 @@
       >
         <span class="icon-[hugeicons--center-focus] text-base" aria-hidden="true"></span>
       </button>
-      {#if editor.checking}
-        <span class="flex items-center gap-1 text-xs text-base-content/60">
-          <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
-          Checking…
+      {#if editor.aiBusy && aiPart}
+        <!-- everything is locked while the AI works: say why, wherever the chef is looking -->
+        <span class="flex min-w-0 items-center gap-1 text-xs text-base-content/60">
+          <span class="loading loading-xs loading-dots" aria-hidden="true"></span>
+          <span class="shrink-0">AI is changing</span>
+          <button
+            class="link truncate link-hover"
+            onclick={() => select({ partId: aiPart.id, instance: 0 })}
+          >
+            {nameOf(aiPart)}
+          </button>
         </span>
       {:else if run}
+        <!-- A re-check usually takes ~300 ms: the last verdict holds still, and only a slow
+           check (over 500 ms) dims it and shows the spinner. -->
         <span
-          class={['text-xs', run.issues.length ? 'text-warning' : 'text-success']}
+          class={[
+            'text-xs transition-opacity duration-150',
+            run.issues.length ? 'text-warning' : 'text-success',
+            editor.checking && 'opacity-50 delay-500'
+          ]}
           title="Makeability check"
         >
           {run.issues.length
@@ -253,10 +334,16 @@
             : 'Makeable'}
         </span>
       {/if}
+      {#if editor.checking && !editor.aiBusy}
+        <span
+          class="loading loading-xs loading-spinner text-base-content/60 transition-opacity delay-500 duration-150 starting:opacity-0"
+          aria-label="Checking"
+        ></span>
+      {/if}
       <div class="ml-auto flex gap-2">
         <button class="btn btn-ghost btn-sm" onclick={cancel}>Cancel</button>
         <button
-          class="btn btn-primary btn-sm"
+          class="btn min-w-28 btn-primary btn-sm"
           disabled={!!editor.error || editor.aiBusy}
           onclick={() => editor.save()}
         >
@@ -265,17 +352,17 @@
       </div>
     </header>
 
-    <div class="grid min-h-0 flex-1 grid-cols-[13rem_1fr_22rem] gap-3">
+    <div class="grid min-h-0 flex-1 grid-cols-[13rem_1fr_22rem] gap-4">
       <!-- parts -->
-      <ul class="menu w-full overflow-y-auto rounded-box border border-base-content/10 p-1">
+      <ul class="menu w-full flex-nowrap overflow-y-auto p-0">
         {#each visible as p (p.id)}
           {@const n = editor.instances(p).length}
           {@const issues = issueCount(p.id)}
-          <li>
+          <li class="w-full flex-nowrap">
             <button
               class={[
-                'flex items-center gap-2',
-                sel?.partId === p.id && 'menu-active',
+                'flex w-full min-w-0 items-center gap-2',
+                sel?.partId === p.id && 'bg-primary/10 text-primary',
                 editor.hovered?.partId === p.id && sel?.partId !== p.id && 'bg-base-200'
               ]}
               onclick={() => select({ partId: p.id, instance: 0 })}
@@ -283,16 +370,16 @@
               onmouseleave={() => (editor.hovered = null)}
             >
               <span
-                class="size-3 shrink-0 rounded-full border border-base-content/20"
+                class="size-4 shrink-0 rounded-full border border-base-content/20"
                 style:background={editor.edit(p.id).color ?? p.color}
               ></span>
-              <span class="flex-1 truncate">{editor.edit(p.id).name ?? p.name}</span>
-              {#if n > 1}<span class="text-xs text-base-content/50">×{n}</span>{/if}
+              <span class="min-w-0 flex-1 truncate" title={nameOf(p)}>{nameOf(p)}</span>
+              {#if n > 1}<span class="text-xs text-base-content/60">×{n}</span>{/if}
               {#if editor.draft.patches[p.id]}
-                <span class="badge badge-ghost badge-xs" title="Redesigned by AI">AI</span>
+                <span class="badge badge-ghost badge-sm" title="Redesigned by AI">AI</span>
               {/if}
               {#if issues}
-                <span class="flex items-center gap-0.5 text-xs" title="Issues">
+                <span class="flex items-center gap-1 text-xs" title="Issues">
                   <span class="icon-[hugeicons--alert-02]" aria-hidden="true"></span>{issues}
                 </span>
               {/if}
@@ -301,8 +388,8 @@
         {/each}
       </ul>
 
-      <!-- viewport -->
-      <div class="flex min-h-0 flex-col gap-2">
+      <!-- viewport; problems float on it, so the view does not jump when they come and go -->
+      <div class="relative flex min-h-0 flex-col">
         {#if editor.open}
           <EditViewport
             bind:this={viewport}
@@ -310,6 +397,7 @@
             selected={sel ? pieceKey(sel) : null}
             hovered={editor.hovered?.partId ?? null}
             {flagged}
+            {focused}
             tool={editor.tool}
             onpick={select}
             onhover={(r) => (editor.hovered = r)}
@@ -319,21 +407,33 @@
           />
         {/if}
         {#if editor.error}
-          <div role="alert" class="alert alert-soft text-xs alert-error">
+          <div
+            role="alert"
+            class="absolute inset-x-2 bottom-2 alert alert-soft text-xs alert-error shadow-sm"
+          >
+            <span class="icon-[hugeicons--alert-circle] text-base" aria-hidden="true"></span>
             <span>This change cannot be built: {editor.error}. Undo it or change it back.</span>
           </div>
         {:else if run?.issues.length}
-          <div role="alert" class="alert alert-soft py-2 text-xs alert-warning">
-            <ul class="max-h-24 w-full overflow-y-auto">
+          <div
+            role="status"
+            class="absolute bottom-2 left-2 alert max-w-md items-start alert-soft py-2 text-xs alert-warning shadow-sm"
+          >
+            <span class="icon-[hugeicons--alert-02] text-base" aria-hidden="true"></span>
+            <ul class="max-h-32 overflow-y-auto" aria-label="Makeability issues">
               {#each run.issues as issue, i (issue)}
-                {@const ref = run.issueRefs[i]?.[0]}
+                {@const refs = run.issueRefs[i] ?? []}
                 <li>
                   <button
                     class="link text-left link-hover"
-                    disabled={!ref}
-                    onclick={() => ref && select(ref)}
+                    disabled={!refs.length}
+                    onclick={() => select(refs[0])}
+                    onmouseenter={() => (focusedIssue = i)}
+                    onmouseleave={() => (focusedIssue = null)}
+                    onfocus={() => (focusedIssue = i)}
+                    onblur={() => (focusedIssue = null)}
                   >
-                    {issue}
+                    {describe(issue)}
                   </button>
                 </li>
               {/each}
@@ -343,9 +443,7 @@
       </div>
 
       <!-- properties -->
-      <aside
-        class="flex min-h-0 flex-col gap-4 overflow-y-auto rounded-box border border-base-content/10 p-3 text-sm"
-      >
+      <aside class="flex min-h-0 flex-col gap-4 overflow-y-auto p-1 text-sm">
         {#if part && sel && piece}
           {@const id = part.id}
           <!-- locked while the AI rewrites the dish: its result replaces the draft -->
@@ -382,7 +480,9 @@
                   }}
                 />
               </label>
-              {#each part.warnings as w (w)}<p class="text-xs text-warning">{w}</p>{/each}
+              {#each part.warnings as w (w)}
+                <p class="text-xs text-warning">{describeWarning(w)}</p>
+              {/each}
             </section>
 
             <section class="flex flex-col gap-2">
@@ -472,22 +572,26 @@
             {/if}
 
             <section class="flex flex-col gap-2">
-              <div class="flex items-center justify-between">
-                <h4 class="font-medium">
-                  Piece {(sel.instance ?? 0) + 1}
-                  <span class="font-normal text-base-content/50">of {instances.length}</span>
-                </h4>
+              <div class="flex flex-wrap items-center justify-between gap-2">
                 {#if instances.length > 1}
-                  <div class="join">
+                  <h4 class="font-medium whitespace-nowrap">
+                    Piece {(sel.instance ?? 0) + 1}
+                    <span class="font-normal text-base-content/60">of {instances.length}</span>
+                  </h4>
+                  <div class="flex flex-wrap gap-1" role="radiogroup" aria-label="Piece">
                     {#each instances.keys() as k (k)}
-                      <button
-                        class={['btn join-item btn-xs', k === (sel.instance ?? 0) && 'btn-active']}
-                        onclick={() => select({ partId: id, instance: k })}
-                      >
-                        {k + 1}
-                      </button>
+                      <input
+                        class="btn btn-xs"
+                        type="radio"
+                        name="piece"
+                        aria-label={`${k + 1}`}
+                        checked={k === (sel.instance ?? 0)}
+                        onchange={() => select({ partId: id, instance: k })}
+                      />
                     {/each}
                   </div>
+                {:else}
+                  <h4 class="font-medium">Position</h4>
                 {/if}
               </div>
               <div class="grid grid-cols-3 gap-2">
@@ -505,53 +609,73 @@
                 {/each}
               </div>
               <div class="flex items-center gap-2">
-                <span class="w-10 text-xs text-base-content/60">Turn</span>
+                <span class="w-14 text-xs text-base-content/60">Turn</span>
+                <!-- no fill: 0° sits in the middle of this slider -->
                 <input
                   type="range"
-                  class="range flex-1 range-xs"
+                  class="range flex-1 [--range-fill:0] range-xs"
                   min="-180"
                   max="180"
                   step="5"
-                  value={piece.rotZ}
+                  value={turning ?? inRange(piece.rotZ)}
                   aria-label="Turn (degrees)"
-                  onchange={(e) => setPlacement({ rotZ: num(e) })}
+                  oninput={(e) => (turning = num(e))}
+                  onchange={(e) => {
+                    turning = null;
+                    setPlacement({ rotZ: num(e) });
+                  }}
                 />
-                <span class="w-10 text-right text-xs tabular-nums">{fmt(piece.rotZ)}°</span>
+                <span class="w-10 text-right text-xs tabular-nums">
+                  {fmt(turning ?? inRange(piece.rotZ))}°
+                </span>
               </div>
-              <div class="flex flex-wrap gap-2">
-                <button class="btn btn-sm" onclick={rest} title="Lower it onto what is underneath">
-                  <span class="icon-[hugeicons--download-04] text-base" aria-hidden="true"></span>
-                  Rest on surface
-                </button>
-                <label class="label text-xs">
-                  <input
-                    type="checkbox"
-                    class="toggle toggle-xs"
-                    checked={piece.rotX === 90}
-                    onchange={(e) => setPlacement({ rotX: e.currentTarget.checked ? 90 : 0 })}
-                  />
-                  Stand upright
-                </label>
-              </div>
-              <div class="flex gap-2">
-                <button
-                  class="btn flex-1 btn-sm"
-                  onclick={() => editor.duplicate(sel)}
-                  title={shortcut('D')}
-                >
-                  <span class="icon-[hugeicons--copy-01] text-base" aria-hidden="true"></span>
-                  Duplicate
-                </button>
-                <button
-                  class="btn flex-1 btn-sm"
-                  disabled={instances.length === 1 && shapeLocked}
-                  onclick={() => editor.remove(sel)}
-                  title="Delete"
-                >
-                  <span class="icon-[hugeicons--delete-02] text-base" aria-hidden="true"></span>
-                  Remove piece
-                </button>
-              </div>
+              <!-- the envelope holds the dish: it does not rest on it, stand up or come twice -->
+              {#if !part.envelope}
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    class="btn btn-sm"
+                    onclick={rest}
+                    title="Lower it onto what is underneath"
+                  >
+                    <span class="icon-[hugeicons--download-04] text-base" aria-hidden="true"></span>
+                    Rest on surface
+                  </button>
+                  <label class="label text-xs">
+                    <input
+                      type="checkbox"
+                      class="toggle toggle-xs"
+                      checked={piece.rotX === 90}
+                      onchange={(e) => setPlacement({ rotX: e.currentTarget.checked ? 90 : 0 })}
+                    />
+                    Stand upright
+                  </label>
+                </div>
+              {/if}
+              {#if !part.envelope || instances.length > 1}
+                <div class="flex gap-2">
+                  {#if !part.envelope}
+                    <button
+                      class="btn flex-1 btn-sm"
+                      onclick={() => editor.duplicate(sel)}
+                      title={shortcut('D')}
+                    >
+                      <span class="icon-[hugeicons--copy-01] text-base" aria-hidden="true"></span>
+                      Duplicate
+                    </button>
+                  {/if}
+                  <!-- with one piece this is "Remove part" below -->
+                  {#if instances.length > 1}
+                    <button
+                      class="btn flex-1 btn-sm"
+                      onclick={() => editor.remove(sel)}
+                      title="Delete"
+                    >
+                      <span class="icon-[hugeicons--delete-02] text-base" aria-hidden="true"></span>
+                      Remove piece
+                    </button>
+                  {/if}
+                </div>
+              {/if}
             </section>
           </fieldset>
 
@@ -560,26 +684,33 @@
             <textarea
               class="textarea w-full textarea-sm"
               rows="3"
-              placeholder="e.g. make the peaks sharper, add a second ridge"
-              bind:value={request}
+              placeholder={editor.aiBusy && editor.aiPart !== id && aiPart
+                ? `Available when the AI has finished ${nameOf(aiPart)}`
+                : 'e.g. make the peaks sharper, add a second ridge'}
+              value={requests[id] ?? ''}
+              oninput={(e) => (requests[id] = e.currentTarget.value)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  ask(id);
+                }
+              }}
+              aria-label={`Ask AI to change ${nameOf(part)}`}
               disabled={editor.aiBusy}></textarea>
             {#if editor.aiBusy && editor.aiPart === id}
               <button class="btn btn-sm" onclick={() => editor.stopAI()}>Stop</button>
             {:else}
               <button
                 class="btn btn-primary btn-sm"
-                disabled={!request.trim() || editor.aiBusy || shapeLocked || !!editor.error}
-                onclick={async () => {
-                  await editor.askAI(id, request);
-                  if (editor.ai.status === 'done') request = '';
-                }}
+                disabled={!canAsk(id)}
+                title={`Change with AI (${shortcut('Enter')})`}
+                onclick={() => ask(id)}
               >
                 <span class="icon-[hugeicons--ai-magic] text-base" aria-hidden="true"></span>
                 Change with AI
               </button>
             {/if}
             {#if editor.aiPart === id && editor.ai.status !== 'idle'}
-              {#if editor.ai.error}<p class="text-xs text-error">{editor.ai.error}</p>{/if}
               <AgentLog agent={editor.ai} runLabel="Patch run" codeLabel="Patch" />
             {/if}
           </section>
@@ -592,8 +723,12 @@
             >
               Undo all hand edits
             </button>
+            <!-- red only while it can act: a disabled button keeps daisyUI's disabled look -->
             <button
-              class="btn flex-1 btn-ghost text-error btn-sm"
+              class={[
+                'btn flex-1 btn-ghost btn-sm',
+                !(shapeLocked || editor.aiBusy) && 'text-error'
+              ]}
               disabled={shapeLocked || editor.aiBusy}
               title={shapeLocked ? 'Its tools are being designed' : undefined}
               onclick={() => editor.removePart(id)}

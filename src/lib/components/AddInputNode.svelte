@@ -38,13 +38,13 @@
 {/snippet}
 
 <div
-  class="card overflow-hidden border-base-content/20 bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20"
+  class="card overflow-hidden border-dashed border-base-content/20 bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20"
 >
-  <div class="flex size-40 flex-col gap-2 p-2">
+  <div class="flex size-40 flex-col">
     <button
       title="Add image"
       aria-label="Add image"
-      class="btn h-auto flex-1 border-dashed btn-outline text-sm font-medium text-base-content/70"
+      class="btn h-auto flex-1 rounded-none btn-ghost text-base-content/60"
       onclick={() => {
         id = null;
         imageInputNodeDialog.showModal();
@@ -55,7 +55,7 @@
     <button
       title="Add text"
       aria-label="Add text"
-      class="btn h-auto flex-1 border-dashed btn-outline text-sm font-medium text-base-content/70"
+      class="btn h-auto flex-1 rounded-none border-dashed border-t-base-content/20 btn-ghost text-base-content/60"
       onclick={() => textInputNodeDialog.showModal()}
     >
       <span class="icon-[hugeicons--message-square-text] text-2xl" aria-hidden="true"></span>

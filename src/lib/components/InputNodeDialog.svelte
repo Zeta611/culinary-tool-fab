@@ -66,7 +66,7 @@
     {#if props.type === 'image'}
       <label
         class={[
-          'flex cursor-pointer flex-col items-center gap-3 rounded-box border-2 border-dashed p-5 transition-colors has-focus-visible:border-primary',
+          'flex cursor-pointer flex-col items-center gap-2 rounded-box border-2 border-dashed p-5 transition-colors has-focus-visible:border-primary',
           dragging
             ? 'border-primary bg-primary/5'
             : 'border-base-content/15 hover:border-primary/50 hover:bg-base-200'
@@ -102,7 +102,7 @@
           save();
         }}
       >
-        <label class="flex flex-col gap-1.5">
+        <label class="flex flex-col gap-1">
           <textarea
             bind:value={draft}
             class="textarea field-sizing-content max-h-[60vh] min-h-40 w-full resize-y"
@@ -113,13 +113,15 @@
                 save();
               }
             }}></textarea>
-          <span class="self-end text-xs text-base-content/50">
+          <span class="self-end text-xs text-base-content/60">
             <kbd class="kbd kbd-xs">{mod}</kbd> <kbd class="kbd kbd-xs">Enter</kbd> to save
           </span>
         </label>
         <div class="modal-action mt-0">
-          <button type="button" class="btn btn-ghost" onclick={() => dialog.close()}>Cancel</button>
-          <button type="submit" class="btn btn-primary" disabled={!canSave}>Save</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick={() => dialog.close()}>
+            Cancel
+          </button>
+          <button type="submit" class="btn btn-primary btn-sm" disabled={!canSave}>Save</button>
         </div>
       </form>
     {/if}

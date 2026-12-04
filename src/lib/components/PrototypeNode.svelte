@@ -21,18 +21,18 @@
 
 {#snippet placeholder(cls: string)}
   <div class={['grid place-items-center bg-base-300 text-base-content/30', cls]}>
-    <span class="icon-[hugeicons--square-lock-02] text-4xl" aria-hidden="true"></span>
+    <span class="icon-[hugeicons--dish-01] text-4xl" aria-hidden="true"></span>
   </div>
 {/snippet}
 
 <div
   class={[
-    'card overflow-hidden bg-base-100 shadow-sm transition-[translate] duration-200 ease-out card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 motion-safe:hover:-translate-y-0.5',
+    'card overflow-hidden bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary',
     agent.status === 'error' ? 'border-error/60' : 'border-base-content/20'
   ]}
 >
   <button
-    class="relative block cursor-pointer"
+    class="relative block cursor-pointer outline-hidden"
     title="Open culinary prototype"
     aria-label="Open culinary prototype"
     onclick={() => dialog.showModal()}
@@ -46,30 +46,50 @@
       <span class="absolute top-2 left-2 badge badge-sm badge-neutral">Out of date</span>
     {/if}
     {#if busy}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60 backdrop-blur-sm">
-        <span class={['loading', agent.status === 'queued' ? 'loading-dots' : 'loading-spinner']}
-        ></span>
+      <span
+        class="absolute inset-0 grid place-items-center bg-base-100/60 transition-opacity duration-200 starting:opacity-0"
+      >
+        {#if agent.status === 'queued'}
+          <span class="icon-[hugeicons--hourglass] text-2xl text-base-content/60" title="Queued"
+          ></span>
+        {:else}
+          <span class="loading loading-spinner"></span>
+        {/if}
       </span>
     {/if}
   </button>
 
   <dialog bind:this={dialog} class="modal" {@attach portal}>
-    <div class="modal-box flex max-h-[90vh] w-11/12 max-w-3xl flex-col gap-4">
+    <div
+      class={[
+        'modal-box flex flex-col gap-4',
+        image ? 'max-h-[90vh] w-11/12 max-w-3xl' : 'max-w-lg'
+      ]}
+    >
       <h3 class="pr-8 text-lg font-semibold">Culinary prototype</h3>
 
       {#if image}
         <img src={image.url} alt="Prototype render" class="w-full rounded-box object-contain" />
-        <div class="flex items-center gap-3 text-xs text-base-content/60">
-          <img src={image.cad} alt="CAD render of the parts" class="size-16 rounded object-cover" />
-          Rendered from the parts' CAD geometry, with your text brief guiding the presentation.
+        <div class="flex items-center gap-2 text-xs text-base-content/60">
+          <img
+            src={image.cad}
+            alt="CAD render of the parts"
+            class="size-16 rounded-field object-cover"
+          />
+          CAD geometry the render is based on
         </div>
       {:else}
-        {@render placeholder('aspect-square w-full rounded-box')}
+        {@render placeholder('aspect-[4/3] w-full rounded-box')}
       {/if}
 
       {#if busy}
         <div class="flex items-center gap-2 text-xs text-base-content/60">
-          <span class="loading loading-xs loading-dots" aria-hidden="true"></span>
+          <span
+            class={agent.status === 'queued'
+              ? 'icon-[hugeicons--hourglass]'
+              : 'loading loading-xs loading-dots'}
+            aria-hidden="true"
+          ></span>
           {agent.status === 'queued' ? 'Queued…' : agent.phase}
         </div>
       {/if}
@@ -98,7 +118,7 @@
           </button>
         {/if}
         <button
-          class="btn flex-1 btn-primary btn-sm"
+          class={['btn flex-1 btn-sm', !image && 'btn-primary']}
           disabled={!canRunPrototype()}
           onclick={() => runPrototypeRender()}
         >
@@ -106,7 +126,13 @@
             <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
             Rendering…
           {:else}
-            <span class="icon-[hugeicons--ai-auto-rotate] text-base" aria-hidden="true"></span>
+            <span
+              class={[
+                image ? 'icon-[hugeicons--ai-auto-rotate]' : 'icon-[hugeicons--sparkles]',
+                'text-base'
+              ]}
+              aria-hidden="true"
+            ></span>
             {image ? 'Regenerate' : 'Generate'}
           {/if}
         </button>

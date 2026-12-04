@@ -35,10 +35,10 @@
 </script>
 
 <div
-  class="card overflow-hidden border-base-content/20 bg-base-100 shadow-sm transition-[translate] duration-200 ease-out card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 motion-safe:hover:-translate-y-0.5"
+  class="card overflow-hidden border-base-content/20 bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary"
 >
   <button
-    class="relative block cursor-pointer"
+    class="relative block cursor-pointer outline-hidden"
     title={part?.name}
     aria-label={`Open part ${part?.name ?? partId}`}
     onclick={() => {
@@ -51,19 +51,17 @@
     {:else}
       <div class="size-40 bg-base-300"></div>
     {/if}
-    <span
-      class="absolute inset-x-0 bottom-0 truncate bg-base-100/80 px-2 py-1 text-left text-xs backdrop-blur-sm"
-    >
+    <span class="absolute inset-x-0 bottom-0 truncate bg-base-100/80 px-2 py-1 text-left text-xs">
       {part?.name}{part && part.instances.length > 1 ? ` ×${part.instances.length}` : ''}
     </span>
   </button>
 
   <dialog bind:this={dialog} class="modal" onclose={() => (open = false)} {@attach portal}>
     <div class="modal-box flex max-h-[90vh] w-11/12 max-w-4xl flex-col gap-4">
-      <h3 class="pr-8 text-lg font-semibold">{part?.name}</h3>
+      <h3 class="pr-8 text-lg font-semibold wrap-anywhere">{part?.name}</h3>
 
       {#if part && objects}
-        <div class="grid min-h-0 gap-4 md:grid-cols-[3fr_2fr]">
+        <div class="grid min-h-0 gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div class="flex flex-col gap-2">
             {#if open}
               <ModelViewer {objects} class="aspect-[4/3] w-full" />
@@ -76,15 +74,15 @@
             </label>
           </div>
 
-          <div class="flex flex-col gap-3 text-sm">
-            <div class="flex items-center gap-2">
+          <div class="flex flex-col gap-4 text-sm">
+            <div class="flex items-start gap-2">
               <span
-                class="size-4 rounded-full border border-base-content/20"
+                class="mt-0.5 size-4 shrink-0 rounded-full border border-base-content/20"
                 style:background={part.color}
               ></span>
-              {part.material}
+              <span class="min-w-0 wrap-anywhere">{part.material}</span>
             </div>
-            <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
               <dt class="text-base-content/60">Size</dt>
               <dd>{fmt(part.stats.size)} mm</dd>
               <dt class="text-base-content/60">Volume</dt>
@@ -100,7 +98,7 @@
                     : 'free-form solid'}
               </dd>
             </dl>
-            {#if part.notes}<p class="text-xs text-base-content/70">{part.notes}</p>{/if}
+            {#if part.notes}<p class="text-xs text-base-content/60">{part.notes}</p>{/if}
             {#each part.warnings as w (w)}<p class="text-xs text-warning">{w}</p>{/each}
 
             <div class="mt-auto flex gap-2">
@@ -111,17 +109,7 @@
                 STL
               </button>
               <button
-                class="btn btn-secondary btn-sm"
-                onclick={() => {
-                  dialog.close();
-                  editor.start(partId);
-                }}
-              >
-                <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"></span>
-                Edit
-              </button>
-              <button
-                class="btn flex-1 btn-primary btn-sm"
+                class="btn btn-sm"
                 disabled={!canRunTools(partId)}
                 onclick={() => runToolAgent(partId)}
               >
@@ -129,9 +117,27 @@
                   <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
                   Designing tools…
                 {:else}
-                  <span class="icon-[hugeicons--wrench-01] text-base" aria-hidden="true"></span>
-                  {agent?.status === 'done' ? 'Redesign tools' : 'Design tools'}
+                  <span
+                    class={[
+                      fabResults.tools(partId)
+                        ? 'icon-[hugeicons--ai-auto-rotate]'
+                        : 'icon-[hugeicons--sparkles]',
+                      'text-base'
+                    ]}
+                    aria-hidden="true"
+                  ></span>
+                  {fabResults.tools(partId) ? 'Redesign tools' : 'Design tools'}
                 {/if}
+              </button>
+              <button
+                class="btn flex-1 btn-primary btn-sm"
+                onclick={() => {
+                  dialog.close();
+                  editor.start(partId);
+                }}
+              >
+                <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"></span>
+                Edit
               </button>
             </div>
           </div>
