@@ -623,42 +623,53 @@
                   {fmt(turning ?? inRange(piece.rotZ))}°
                 </span>
               </div>
-              <div class="flex flex-wrap gap-2">
-                <button class="btn btn-sm" onclick={rest} title="Lower it onto what is underneath">
-                  <span class="icon-[hugeicons--download-04] text-base" aria-hidden="true"></span>
-                  Rest on surface
-                </button>
-                <label class="label text-xs">
-                  <input
-                    type="checkbox"
-                    class="toggle toggle-xs"
-                    checked={piece.rotX === 90}
-                    onchange={(e) => setPlacement({ rotX: e.currentTarget.checked ? 90 : 0 })}
-                  />
-                  Stand upright
-                </label>
-              </div>
-              <div class="flex gap-2">
-                <button
-                  class="btn flex-1 btn-sm"
-                  onclick={() => editor.duplicate(sel)}
-                  title={shortcut('D')}
-                >
-                  <span class="icon-[hugeicons--copy-01] text-base" aria-hidden="true"></span>
-                  Duplicate
-                </button>
-                <!-- with one piece this is "Remove part" below -->
-                {#if instances.length > 1}
+              <!-- the envelope holds the dish: it does not rest on it, stand up or come twice -->
+              {#if !part.envelope}
+                <div class="flex flex-wrap gap-2">
                   <button
-                    class="btn flex-1 btn-sm"
-                    onclick={() => editor.remove(sel)}
-                    title="Delete"
+                    class="btn btn-sm"
+                    onclick={rest}
+                    title="Lower it onto what is underneath"
                   >
-                    <span class="icon-[hugeicons--delete-02] text-base" aria-hidden="true"></span>
-                    Remove piece
+                    <span class="icon-[hugeicons--download-04] text-base" aria-hidden="true"></span>
+                    Rest on surface
                   </button>
-                {/if}
-              </div>
+                  <label class="label text-xs">
+                    <input
+                      type="checkbox"
+                      class="toggle toggle-xs"
+                      checked={piece.rotX === 90}
+                      onchange={(e) => setPlacement({ rotX: e.currentTarget.checked ? 90 : 0 })}
+                    />
+                    Stand upright
+                  </label>
+                </div>
+              {/if}
+              {#if !part.envelope || instances.length > 1}
+                <div class="flex gap-2">
+                  {#if !part.envelope}
+                    <button
+                      class="btn flex-1 btn-sm"
+                      onclick={() => editor.duplicate(sel)}
+                      title={shortcut('D')}
+                    >
+                      <span class="icon-[hugeicons--copy-01] text-base" aria-hidden="true"></span>
+                      Duplicate
+                    </button>
+                  {/if}
+                  <!-- with one piece this is "Remove part" below -->
+                  {#if instances.length > 1}
+                    <button
+                      class="btn flex-1 btn-sm"
+                      onclick={() => editor.remove(sel)}
+                      title="Delete"
+                    >
+                      <span class="icon-[hugeicons--delete-02] text-base" aria-hidden="true"></span>
+                      Remove piece
+                    </button>
+                  {/if}
+                </div>
+              {/if}
             </section>
           </fieldset>
 
