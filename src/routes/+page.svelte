@@ -22,7 +22,7 @@
   import PlaceholderNode from '#lib/components/PlaceholderNode.svelte';
   import PrototypeNode from '#lib/components/PrototypeNode.svelte';
   import TextInputNode from '#lib/components/TextInputNode.svelte';
-  import { store } from '#lib/core.svelte.ts';
+  import { hasInputs, store } from '#lib/core.svelte.ts';
   import { editor } from '#lib/fab/editor.svelte.ts';
   import { acceptPartsScript, buildToolsFromSpecs, fab, fabResults } from '#lib/fab/fab.svelte.ts';
   import { setGraphContext } from '#lib/graph-context.ts';
@@ -46,15 +46,15 @@
     'Tool Design',
     'Culinary Prototype'
   ];
-  const current = $derived(
-    ['running', 'done', 'error'].includes(fab.prototype.status)
-      ? 4
-      : Object.keys(fab.tools).length
-        ? 3
-        : fab.parts.status !== 'idle'
-          ? 2
-          : 1
-  );
+  /** a step is done when its result exists; the current step is the one after the last done */
+  const done = $derived([
+    hasInputs(),
+    store.imagePreview !== null,
+    fabResults.accepted !== null,
+    !!fabResults.accepted?.every((p) => fabResults.tools(p.id)),
+    fabResults.prototype !== null && !fab.prototypeStale
+  ]);
+  const current = $derived(done.findLastIndex(Boolean) + 1);
 
   const GAP_X = 400;
   const GAP_Y = 300;

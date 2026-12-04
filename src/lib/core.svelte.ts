@@ -8,7 +8,7 @@ const imageInputs = new SvelteMap<string, ImageFile>();
 const textInputs = new SvelteMap<string, string>();
 let imagePreview: ImageFile | null = $state.raw(null);
 
-function hasInputs() {
+export function hasInputs() {
   return imageInputs.size > 0 || textInputs.values().some((text) => text.trim() !== '');
 }
 
