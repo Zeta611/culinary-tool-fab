@@ -40,18 +40,20 @@
 {#if agent.error}
   <div role="alert" class="alert alert-soft text-sm alert-error">
     <span class="icon-[hugeicons--alert-circle] text-lg" aria-hidden="true"></span>
-    {agent.error}
+    <span class="wrap-anywhere">{agent.error}</span>
   </div>
 {/if}
 
 {#if agent.summary}
-  <div class="rounded-box bg-base-200 p-3 text-sm whitespace-pre-wrap">{agent.summary}</div>
+  <div class="rounded-box bg-base-200 p-3 text-sm wrap-anywhere whitespace-pre-wrap">
+    {agent.summary}
+  </div>
 {/if}
 
 <ol
   bind:this={log}
   onscroll={() => log && (following = log.scrollHeight - log.scrollTop - log.clientHeight < 48)}
-  class="flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto pr-1"
+  class="flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto pr-1 wrap-anywhere"
 >
   {#each agent.steps as step, i (i)}
     <li class="text-sm">

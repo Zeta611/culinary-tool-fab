@@ -337,14 +337,14 @@
 
     <div class="grid min-h-0 flex-1 grid-cols-[13rem_1fr_22rem] gap-4">
       <!-- parts -->
-      <ul class="menu w-full overflow-y-auto p-0">
+      <ul class="menu w-full flex-nowrap overflow-y-auto p-0">
         {#each visible as p (p.id)}
           {@const n = editor.instances(p).length}
           {@const issues = issueCount(p.id)}
-          <li>
+          <li class="w-full flex-nowrap">
             <button
               class={[
-                'flex items-center gap-2',
+                'flex w-full min-w-0 items-center gap-2',
                 sel?.partId === p.id && 'bg-primary/10 text-primary',
                 editor.hovered?.partId === p.id && sel?.partId !== p.id && 'bg-base-200'
               ]}
@@ -356,7 +356,7 @@
                 class="size-4 shrink-0 rounded-full border border-base-content/20"
                 style:background={editor.edit(p.id).color ?? p.color}
               ></span>
-              <span class="flex-1 truncate">{editor.edit(p.id).name ?? p.name}</span>
+              <span class="min-w-0 flex-1 truncate" title={nameOf(p)}>{nameOf(p)}</span>
               {#if n > 1}<span class="text-xs text-base-content/60">×{n}</span>{/if}
               {#if editor.draft.patches[p.id]}
                 <span class="badge badge-ghost badge-sm" title="Redesigned by AI">AI</span>
@@ -555,20 +555,22 @@
             {/if}
 
             <section class="flex flex-col gap-2">
-              <div class="flex items-center justify-between">
-                <h4 class="font-medium">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="font-medium whitespace-nowrap">
                   Piece {(sel.instance ?? 0) + 1}
                   <span class="font-normal text-base-content/60">of {instances.length}</span>
                 </h4>
                 {#if instances.length > 1}
-                  <div class="join">
+                  <div class="flex flex-wrap gap-1" role="radiogroup" aria-label="Piece">
                     {#each instances.keys() as k (k)}
-                      <button
-                        class={['btn join-item btn-xs', k === (sel.instance ?? 0) && 'btn-active']}
-                        onclick={() => select({ partId: id, instance: k })}
-                      >
-                        {k + 1}
-                      </button>
+                      <input
+                        class="btn btn-xs"
+                        type="radio"
+                        name="piece"
+                        aria-label={`${k + 1}`}
+                        checked={k === (sel.instance ?? 0)}
+                        onchange={() => select({ partId: id, instance: k })}
+                      />
                     {/each}
                   </div>
                 {/if}

@@ -107,13 +107,13 @@
         fresh ? 'max-w-lg' : 'max-h-[90vh] w-11/12 max-w-6xl'
       ]}
     >
-      <h3 class="pr-8 text-lg font-semibold">Tools · {part?.name}</h3>
+      <h3 class="pr-8 text-lg font-semibold wrap-anywhere">Tools · {part?.name}</h3>
 
       {#if fresh}
         {@render placeholder('aspect-[4/3] w-full rounded-box')}
         {@render generate()}
       {:else}
-        <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[3fr_2fr]">
+        <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
             {#if objects && open}
               <ModelViewer {objects} class="aspect-[4/3] w-full" />
@@ -123,7 +123,7 @@
 
             {#if result?.run.issues.length}
               <div role="alert" class="alert alert-soft text-xs alert-warning">
-                <ul class="list-disc pl-4">
+                <ul class="list-disc pl-4 wrap-anywhere">
                   {#each result.run.issues as issue (issue)}<li>{issue}</li>{/each}
                 </ul>
               </div>
