@@ -567,11 +567,11 @@
 
             <section class="flex flex-col gap-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h4 class="font-medium whitespace-nowrap">
-                  Piece {(sel.instance ?? 0) + 1}
-                  <span class="font-normal text-base-content/60">of {instances.length}</span>
-                </h4>
                 {#if instances.length > 1}
+                  <h4 class="font-medium whitespace-nowrap">
+                    Piece {(sel.instance ?? 0) + 1}
+                    <span class="font-normal text-base-content/60">of {instances.length}</span>
+                  </h4>
                   <div class="flex flex-wrap gap-1" role="radiogroup" aria-label="Piece">
                     {#each instances.keys() as k (k)}
                       <input
@@ -584,6 +584,8 @@
                       />
                     {/each}
                   </div>
+                {:else}
+                  <h4 class="font-medium">Position</h4>
                 {/if}
               </div>
               <div class="grid grid-cols-3 gap-2">
@@ -645,15 +647,17 @@
                   <span class="icon-[hugeicons--copy-01] text-base" aria-hidden="true"></span>
                   Duplicate
                 </button>
-                <button
-                  class="btn flex-1 btn-sm"
-                  disabled={instances.length === 1 && shapeLocked}
-                  onclick={() => editor.remove(sel)}
-                  title="Delete"
-                >
-                  <span class="icon-[hugeicons--delete-02] text-base" aria-hidden="true"></span>
-                  Remove piece
-                </button>
+                <!-- with one piece this is "Remove part" below -->
+                {#if instances.length > 1}
+                  <button
+                    class="btn flex-1 btn-sm"
+                    onclick={() => editor.remove(sel)}
+                    title="Delete"
+                  >
+                    <span class="icon-[hugeicons--delete-02] text-base" aria-hidden="true"></span>
+                    Remove piece
+                  </button>
+                {/if}
               </div>
             </section>
           </fieldset>
