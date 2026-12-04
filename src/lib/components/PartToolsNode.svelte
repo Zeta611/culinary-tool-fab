@@ -71,7 +71,13 @@
       <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
       Working…
     {:else}
-      <span class="icon-[hugeicons--ai-auto-rotate] text-base" aria-hidden="true"></span>
+      <span
+        class={[
+          fresh ? 'icon-[hugeicons--sparkles]' : 'icon-[hugeicons--ai-auto-rotate]',
+          'text-base'
+        ]}
+        aria-hidden="true"
+      ></span>
       {fresh ? 'Generate' : 'Regenerate'}
     {/if}
   </button>

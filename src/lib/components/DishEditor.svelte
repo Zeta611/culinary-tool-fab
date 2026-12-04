@@ -110,10 +110,10 @@
     return part.stats.size.map((v, k) => (v * clampScale(want[k])) / part.scale[k]);
   });
 
-  const TOOLS: { id: DragTool; label: string; icon: string; key: string }[] = [
-    { id: 'move', label: 'Move', icon: 'icon-[hugeicons--move]', key: 'M' },
-    { id: 'turn', label: 'Turn', icon: 'icon-[hugeicons--rotate-clockwise]', key: 'T' },
-    { id: 'lift', label: 'Lift', icon: 'icon-[hugeicons--arrow-up-down]', key: 'L' }
+  const TOOLS: { id: DragTool; label: string; key: string }[] = [
+    { id: 'move', label: 'Move', key: 'M' },
+    { id: 'turn', label: 'Turn', key: 'T' },
+    { id: 'lift', label: 'Lift', key: 'L' }
   ];
 
   /** A turn in the slider's range (-180..180]: 200° shows and edits as -160°, the same pose. */
