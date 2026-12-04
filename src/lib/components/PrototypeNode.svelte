@@ -60,7 +60,12 @@
   </button>
 
   <dialog bind:this={dialog} class="modal" {@attach portal}>
-    <div class="modal-box flex max-h-[90vh] w-11/12 max-w-3xl flex-col gap-4">
+    <div
+      class={[
+        'modal-box flex flex-col gap-4',
+        image ? 'max-h-[90vh] w-11/12 max-w-3xl' : 'max-w-lg'
+      ]}
+    >
       <h3 class="pr-8 text-lg font-semibold">Culinary prototype</h3>
 
       {#if image}
@@ -71,10 +76,10 @@
             alt="CAD render of the parts"
             class="size-16 rounded-field object-cover"
           />
-          Rendered from the parts' CAD geometry, with your text brief guiding the presentation.
+          CAD geometry the render is based on
         </div>
       {:else}
-        {@render placeholder('aspect-square w-full rounded-box')}
+        {@render placeholder('aspect-[4/3] w-full rounded-box')}
       {/if}
 
       {#if busy}
