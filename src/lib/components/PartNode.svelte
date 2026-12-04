@@ -51,9 +51,7 @@
     {:else}
       <div class="size-40 bg-base-300"></div>
     {/if}
-    <span
-      class="absolute inset-x-0 bottom-0 truncate bg-base-100/80 px-2 py-1 text-left text-xs backdrop-blur-sm"
-    >
+    <span class="absolute inset-x-0 bottom-0 truncate bg-base-100/80 px-2 py-1 text-left text-xs">
       {part?.name}{part && part.instances.length > 1 ? ` ×${part.instances.length}` : ''}
     </span>
   </button>
@@ -76,7 +74,7 @@
             </label>
           </div>
 
-          <div class="flex flex-col gap-3 text-sm">
+          <div class="flex flex-col gap-4 text-sm">
             <div class="flex items-center gap-2">
               <span
                 class="size-4 rounded-full border border-base-content/20"
@@ -84,7 +82,7 @@
               ></span>
               {part.material}
             </div>
-            <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
               <dt class="text-base-content/60">Size</dt>
               <dd>{fmt(part.stats.size)} mm</dd>
               <dt class="text-base-content/60">Volume</dt>
@@ -100,7 +98,7 @@
                     : 'free-form solid'}
               </dd>
             </dl>
-            {#if part.notes}<p class="text-xs text-base-content/70">{part.notes}</p>{/if}
+            {#if part.notes}<p class="text-xs text-base-content/60">{part.notes}</p>{/if}
             {#each part.warnings as w (w)}<p class="text-xs text-warning">{w}</p>{/each}
 
             <div class="mt-auto flex gap-2">
@@ -111,7 +109,7 @@
                 STL
               </button>
               <button
-                class="btn btn-secondary btn-sm"
+                class="btn btn-sm"
                 onclick={() => {
                   dialog.close();
                   editor.start(partId);

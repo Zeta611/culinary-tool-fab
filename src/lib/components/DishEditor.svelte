@@ -194,7 +194,7 @@
     setTimeout(() => editor.open && !dialog.open && dialog.showModal());
   }}
 >
-  <div class="modal-box flex h-[92vh] w-[96vw] max-w-[96rem] flex-col gap-3 p-4">
+  <div class="modal-box flex h-[92vh] w-[96vw] max-w-[96rem] flex-col gap-4 p-4">
     <header class="flex flex-wrap items-center gap-2">
       <h3 class="mr-2 text-lg font-semibold">Edit dish</h3>
       <div class="join" role="radiogroup" aria-label="Drag to">
@@ -256,7 +256,7 @@
       <div class="ml-auto flex gap-2">
         <button class="btn btn-ghost btn-sm" onclick={cancel}>Cancel</button>
         <button
-          class="btn btn-primary btn-sm"
+          class="btn min-w-28 btn-primary btn-sm"
           disabled={!!editor.error || editor.aiBusy}
           onclick={() => editor.save()}
         >
@@ -265,9 +265,9 @@
       </div>
     </header>
 
-    <div class="grid min-h-0 flex-1 grid-cols-[13rem_1fr_22rem] gap-3">
+    <div class="grid min-h-0 flex-1 grid-cols-[13rem_1fr_22rem] gap-4">
       <!-- parts -->
-      <ul class="menu w-full overflow-y-auto rounded-box border border-base-content/10 p-1">
+      <ul class="menu w-full overflow-y-auto p-0">
         {#each visible as p (p.id)}
           {@const n = editor.instances(p).length}
           {@const issues = issueCount(p.id)}
@@ -275,7 +275,7 @@
             <button
               class={[
                 'flex items-center gap-2',
-                sel?.partId === p.id && 'menu-active',
+                sel?.partId === p.id && 'bg-primary/10 text-primary',
                 editor.hovered?.partId === p.id && sel?.partId !== p.id && 'bg-base-200'
               ]}
               onclick={() => select({ partId: p.id, instance: 0 })}
@@ -283,16 +283,16 @@
               onmouseleave={() => (editor.hovered = null)}
             >
               <span
-                class="size-3 shrink-0 rounded-full border border-base-content/20"
+                class="size-4 shrink-0 rounded-full border border-base-content/20"
                 style:background={editor.edit(p.id).color ?? p.color}
               ></span>
               <span class="flex-1 truncate">{editor.edit(p.id).name ?? p.name}</span>
-              {#if n > 1}<span class="text-xs text-base-content/50">×{n}</span>{/if}
+              {#if n > 1}<span class="text-xs text-base-content/60">×{n}</span>{/if}
               {#if editor.draft.patches[p.id]}
-                <span class="badge badge-ghost badge-xs" title="Redesigned by AI">AI</span>
+                <span class="badge badge-ghost badge-sm" title="Redesigned by AI">AI</span>
               {/if}
               {#if issues}
-                <span class="flex items-center gap-0.5 text-xs" title="Issues">
+                <span class="flex items-center gap-1 text-xs" title="Issues">
                   <span class="icon-[hugeicons--alert-02]" aria-hidden="true"></span>{issues}
                 </span>
               {/if}
@@ -343,9 +343,7 @@
       </div>
 
       <!-- properties -->
-      <aside
-        class="flex min-h-0 flex-col gap-4 overflow-y-auto rounded-box border border-base-content/10 p-3 text-sm"
-      >
+      <aside class="flex min-h-0 flex-col gap-4 overflow-y-auto p-1 text-sm">
         {#if part && sel && piece}
           {@const id = part.id}
           <!-- locked while the AI rewrites the dish: its result replaces the draft -->
@@ -475,7 +473,7 @@
               <div class="flex items-center justify-between">
                 <h4 class="font-medium">
                   Piece {(sel.instance ?? 0) + 1}
-                  <span class="font-normal text-base-content/50">of {instances.length}</span>
+                  <span class="font-normal text-base-content/60">of {instances.length}</span>
                 </h4>
                 {#if instances.length > 1}
                   <div class="join">
@@ -505,7 +503,7 @@
                 {/each}
               </div>
               <div class="flex items-center gap-2">
-                <span class="w-10 text-xs text-base-content/60">Turn</span>
+                <span class="w-14 text-xs text-base-content/60">Turn</span>
                 <input
                   type="range"
                   class="range flex-1 range-xs"

@@ -46,7 +46,7 @@
       <span class="absolute top-2 left-2 badge badge-sm badge-neutral">Out of date</span>
     {/if}
     {#if busy}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60 backdrop-blur-sm">
+      <span class="absolute inset-0 grid place-items-center bg-base-100/60">
         <span class={['loading', agent.status === 'queued' ? 'loading-dots' : 'loading-spinner']}
         ></span>
       </span>
@@ -59,8 +59,12 @@
 
       {#if image}
         <img src={image.url} alt="Prototype render" class="w-full rounded-box object-contain" />
-        <div class="flex items-center gap-3 text-xs text-base-content/60">
-          <img src={image.cad} alt="CAD render of the parts" class="size-16 rounded object-cover" />
+        <div class="flex items-center gap-2 text-xs text-base-content/60">
+          <img
+            src={image.cad}
+            alt="CAD render of the parts"
+            class="size-16 rounded-field object-cover"
+          />
           Rendered from the parts' CAD geometry, with your text brief guiding the presentation.
         </div>
       {:else}

@@ -45,12 +45,12 @@
     onclick={() => dialog.showModal()}
   >
     {#if imageURL}
-      {@render previewImage(imageURL, 'size-40')}
+      {@render previewImage(imageURL, 'size-40 rounded-none')}
     {:else}
-      {@render placeholder('size-40')}
+      {@render placeholder('size-40 rounded-none')}
     {/if}
     {#if isGeneratingImagePreview()}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60 backdrop-blur-sm">
+      <span class="absolute inset-0 grid place-items-center bg-base-100/60">
         <span class="loading loading-md loading-spinner"></span>
       </span>
     {/if}
@@ -78,14 +78,14 @@
         {/if}
 
         <button
-          class="btn w-full btn-primary"
+          class="btn w-full btn-primary btn-sm"
           disabled={!canGenerateImagePreview()}
           onclick={() => {
             generatePromise = generateImagePreview();
           }}
         >
           {#if isGeneratingImagePreview()}
-            <span class="loading loading-sm loading-spinner" aria-hidden="true"></span>
+            <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
             Generating…
           {:else}
             <span class="icon-[hugeicons--ai-auto-rotate] text-lg" aria-hidden="true"></span>

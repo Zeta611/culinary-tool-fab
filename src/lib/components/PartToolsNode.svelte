@@ -82,15 +82,13 @@
       {@render placeholder('size-40')}
     {/if}
     {#if busy}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60 backdrop-blur-sm">
+      <span class="absolute inset-0 grid place-items-center bg-base-100/60">
         <span class={['loading', agent?.status === 'queued' ? 'loading-dots' : 'loading-spinner']}
         ></span>
       </span>
     {/if}
     {#if caption}
-      <span
-        class="absolute inset-x-0 bottom-0 truncate bg-base-100/80 px-2 py-1 text-left text-xs backdrop-blur-sm"
-      >
+      <span class="absolute inset-x-0 bottom-0 truncate bg-base-100/80 px-2 py-1 text-left text-xs">
         {caption}
       </span>
     {/if}
@@ -110,7 +108,7 @@
         {@render generate()}
       {:else}
         <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[3fr_2fr]">
-          <div class="flex min-h-0 flex-col gap-3 overflow-y-auto">
+          <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
             {#if objects && open}
               <ModelViewer {objects} class="aspect-[4/3] w-full" />
             {:else}
@@ -178,7 +176,7 @@
             {/if}
           </div>
 
-          <div class="flex min-h-0 flex-col gap-3">
+          <div class="flex min-h-0 flex-col gap-4">
             {@render generate()}
             {#if agent}
               <AgentLog
