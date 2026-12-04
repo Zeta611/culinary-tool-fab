@@ -116,6 +116,12 @@
     { id: 'lift', label: 'Lift', icon: 'icon-[hugeicons--arrow-up-down]', key: 'L' }
   ];
 
+  /** A turn in the slider's range (-180..180]: 200° shows and edits as -160°, the same pose. */
+  const inRange = (deg: number) => {
+    const d = (((deg % 360) + 360) % 360) - 360;
+    return d <= -180 ? d + 360 : d;
+  };
+
   let keepProportions = $state(true);
 
   function setSize(axis: number, value: number) {
@@ -603,7 +609,7 @@
                   min="-180"
                   max="180"
                   step="5"
-                  value={turning ?? piece.rotZ}
+                  value={turning ?? inRange(piece.rotZ)}
                   aria-label="Turn (degrees)"
                   oninput={(e) => (turning = num(e))}
                   onchange={(e) => {
@@ -612,7 +618,7 @@
                   }}
                 />
                 <span class="w-10 text-right text-xs tabular-nums">
-                  {fmt(turning ?? piece.rotZ)}°
+                  {fmt(turning ?? inRange(piece.rotZ))}°
                 </span>
               </div>
               <div class="flex flex-wrap gap-2">
