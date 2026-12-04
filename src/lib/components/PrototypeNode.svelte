@@ -113,7 +113,7 @@
           </button>
         {/if}
         <button
-          class="btn flex-1 btn-primary btn-sm"
+          class={['btn flex-1 btn-sm', !image && 'btn-primary']}
           disabled={!canRunPrototype()}
           onclick={() => runPrototypeRender()}
         >

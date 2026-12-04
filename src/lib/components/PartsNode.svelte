@@ -81,7 +81,11 @@
         disabled={running}
       />
     </div>
-    <button class="btn flex-1 btn-primary btn-sm" disabled={!canRunParts()} onclick={regenerate}>
+    <button
+      class={['btn flex-1 btn-sm', fresh && 'btn-primary']}
+      disabled={!canRunParts()}
+      onclick={regenerate}
+    >
       {#if running}
         <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
         Working…
@@ -161,7 +165,7 @@
         {@render controls()}
       {:else}
         <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
+          <div class="flex min-h-0 flex-col gap-4">
             {#if objects && open}
               <ModelViewer {objects} class="aspect-[4/3] w-full" />
             {:else}
@@ -175,9 +179,12 @@
                 </ul>
               </div>
             {/if}
+          </div>
 
+          <!-- what the dish is made of and what to do with it first; the run itself last -->
+          <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
             {#if fabResults.parts}
-              <ul class="list rounded-box border border-base-content/10">
+              <ul class="list shrink-0 rounded-box border border-base-content/10">
                 {#each fabResults.parts.parts as p (p.id)}
                   <li class="list-row items-center py-2">
                     <span
@@ -212,24 +219,24 @@
                 {/each}
               </ul>
             {/if}
-          </div>
-
-          <div class="flex min-h-0 flex-col gap-4">
-            {@render controls()}
             {#if fabResults.accepted && !running}
-              <button class="btn btn-sm" onclick={openEditor}>
-                <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"></span>
-                Edit dish
-              </button>
-              <button
-                class="btn btn-sm"
-                disabled={anyToolAgentBusy()}
-                onclick={() => runAllToolAgents()}
-              >
-                <span class="icon-[hugeicons--wrench-01] text-base" aria-hidden="true"></span>
-                Redesign tools for all parts
-              </button>
+              <div class="flex gap-2">
+                <button class="btn flex-1 btn-primary btn-sm" onclick={openEditor}>
+                  <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"
+                  ></span>
+                  Edit dish
+                </button>
+                <button
+                  class="btn flex-1 btn-sm"
+                  disabled={anyToolAgentBusy()}
+                  onclick={() => runAllToolAgents()}
+                >
+                  <span class="icon-[hugeicons--wrench-01] text-base" aria-hidden="true"></span>
+                  Redesign all tools
+                </button>
+              </div>
             {/if}
+            {@render controls()}
             <AgentLog
               {agent}
               runLabel="Parts run"

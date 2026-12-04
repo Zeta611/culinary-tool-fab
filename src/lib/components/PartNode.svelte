@@ -110,16 +110,6 @@
               </button>
               <button
                 class="btn btn-sm"
-                onclick={() => {
-                  dialog.close();
-                  editor.start(partId);
-                }}
-              >
-                <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"></span>
-                Edit
-              </button>
-              <button
-                class="btn flex-1 btn-primary btn-sm"
                 disabled={!canRunTools(partId)}
                 onclick={() => runToolAgent(partId)}
               >
@@ -130,6 +120,16 @@
                   <span class="icon-[hugeicons--wrench-01] text-base" aria-hidden="true"></span>
                   {agent?.status === 'done' ? 'Redesign tools' : 'Design tools'}
                 {/if}
+              </button>
+              <button
+                class="btn flex-1 btn-primary btn-sm"
+                onclick={() => {
+                  dialog.close();
+                  editor.start(partId);
+                }}
+              >
+                <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"></span>
+                Edit
               </button>
             </div>
           </div>
