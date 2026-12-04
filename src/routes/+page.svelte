@@ -221,12 +221,14 @@
     nodeOrigin={[0.5, 0.5]}
     fitView
     fitViewOptions={{ padding: FIT_PADDING }}
+    minZoom={0.2}
     proOptions={{ hideAttribution: true }}
     class="motion-reduce:[&_.animated_path]:animate-none!"
   >
     <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
 
-    <Panel position="bottom-center">
+    <!-- w-max: the labels keep one line at any width -->
+    <Panel position="bottom-center" class="w-max">
       <ul
         class="steps rounded-box border border-base-content/10 bg-base-200 px-4 py-2 text-xs shadow-sm"
       >
