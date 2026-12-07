@@ -18,6 +18,10 @@
 
   let dialog: HTMLDialogElement;
 
+  function generate() {
+    generatePromise = generateImagePreview();
+  }
+
   // fix the exit animation playing inside the node
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
@@ -36,29 +40,38 @@
 {/snippet}
 
 <div
-  class="card overflow-hidden border-base-content/20 bg-base-100 shadow-sm transition-[translate] duration-200 ease-out card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 motion-safe:hover:-translate-y-0.5"
+  class="card overflow-hidden border-base-content/20 bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary"
 >
   <button
-    class="relative block cursor-pointer"
+    class="relative block cursor-pointer outline-hidden"
     title="Open image preview"
     aria-label="Open image preview"
     onclick={() => dialog.showModal()}
   >
     {#if imageURL}
-      {@render previewImage(imageURL, 'size-40')}
+      {@render previewImage(imageURL, 'size-40 rounded-none')}
     {:else}
-      {@render placeholder('size-40')}
+      {@render placeholder('size-40 rounded-none')}
     {/if}
     {#if isGeneratingImagePreview()}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60 backdrop-blur-sm">
+      <span
+        class="absolute inset-0 grid place-items-center bg-base-100/60 transition-opacity duration-200 starting:opacity-0"
+      >
         <span class="loading loading-md loading-spinner"></span>
       </span>
     {/if}
   </button>
+  {#if !imageURL && canGenerateImagePreview()}
+    <!-- the next step in the flow, one click away instead of behind the dialog -->
+    <button class="btn absolute inset-x-2 bottom-2 btn-primary btn-sm" onclick={generate}>
+      <span class="icon-[hugeicons--sparkles] text-base" aria-hidden="true"></span>
+      Generate
+    </button>
+  {/if}
 
   <dialog bind:this={dialog} class="modal" {@attach portal}>
     <div class="modal-box flex max-w-lg flex-col gap-4">
-      <h3 class="pr-8 text-lg font-semibold">Generated image</h3>
+      <h3 class="pr-8 text-lg font-semibold">Image preview</h3>
       <div class="flex flex-col items-center gap-4">
         {#if imageURL && generatePromise === null}
           {@render previewImage(imageURL, 'aspect-square w-full')}
@@ -74,21 +87,25 @@
             </div>
           {/await}
         {:else}
-          {@render placeholder('aspect-square w-full')}
+          {@render placeholder('aspect-[4/3] w-full')}
         {/if}
 
         <button
-          class="btn w-full btn-primary"
+          class={['btn w-full btn-sm', !imageURL && 'btn-primary']}
           disabled={!canGenerateImagePreview()}
-          onclick={() => {
-            generatePromise = generateImagePreview();
-          }}
+          onclick={generate}
         >
           {#if isGeneratingImagePreview()}
-            <span class="loading loading-sm loading-spinner" aria-hidden="true"></span>
+            <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
             Generating…
           {:else}
-            <span class="icon-[hugeicons--ai-auto-rotate] text-lg" aria-hidden="true"></span>
+            <span
+              class={[
+                imageURL ? 'icon-[hugeicons--ai-auto-rotate]' : 'icon-[hugeicons--sparkles]',
+                'text-base'
+              ]}
+              aria-hidden="true"
+            ></span>
             {imageURL ? 'Regenerate' : 'Generate'}
           {/if}
         </button>

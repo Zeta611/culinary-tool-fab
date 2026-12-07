@@ -3,6 +3,7 @@
 
   import AgentLog from '#lib/components/AgentLog.svelte';
   import ModelViewer from '#lib/components/ModelViewer.svelte';
+  import { store } from '#lib/core.svelte.ts';
   import { editor } from '#lib/fab/editor.svelte.ts';
   import { download, toSTL } from '#lib/fab/export.ts';
   import {
@@ -81,12 +82,22 @@
         disabled={running}
       />
     </div>
-    <button class="btn flex-1 btn-primary btn-sm" disabled={!canRunParts()} onclick={regenerate}>
+    <button
+      class={['btn flex-1 btn-sm', fresh && 'btn-primary']}
+      disabled={!canRunParts()}
+      onclick={regenerate}
+    >
       {#if running}
         <span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
         Working…
       {:else}
-        <span class="icon-[hugeicons--ai-auto-rotate] text-base" aria-hidden="true"></span>
+        <span
+          class={[
+            fresh ? 'icon-[hugeicons--sparkles]' : 'icon-[hugeicons--ai-auto-rotate]',
+            'text-base'
+          ]}
+          aria-hidden="true"
+        ></span>
         {fresh ? 'Generate' : 'Regenerate'}
       {/if}
     </button>
@@ -122,10 +133,10 @@
 {/snippet}
 
 <div
-  class="card overflow-hidden border-base-content/20 bg-base-100 shadow-sm transition-[translate] duration-200 ease-out card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 motion-safe:hover:-translate-y-0.5"
+  class="card overflow-hidden border-base-content/20 bg-base-100 shadow-sm card-border in-[.selected]:border-primary in-[.selected]:ring-3 in-[.selected]:ring-primary/20 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary"
 >
   <button
-    class="relative block cursor-pointer"
+    class="relative block cursor-pointer outline-hidden"
     title="Open tangible parts"
     aria-label="Open tangible parts"
     onclick={() => {
@@ -139,11 +150,20 @@
       {@render placeholder('size-40 rounded-none')}
     {/if}
     {#if running}
-      <span class="absolute inset-0 grid place-items-center bg-base-100/60 backdrop-blur-sm">
+      <span
+        class="absolute inset-0 grid place-items-center bg-base-100/60 transition-opacity duration-200 starting:opacity-0"
+      >
         <span class="loading loading-md loading-spinner"></span>
       </span>
     {/if}
   </button>
+  {#if fresh && store.imagePreview && canRunParts()}
+    <!-- the next step in the flow; mode and Load stay in the dialog -->
+    <button class="btn absolute inset-x-2 bottom-2 btn-primary btn-sm" onclick={regenerate}>
+      <span class="icon-[hugeicons--sparkles] text-base" aria-hidden="true"></span>
+      Generate
+    </button>
+  {/if}
 
   <dialog bind:this={dialog} class="modal" onclose={() => (open = false)} {@attach portal}>
     <div
@@ -158,8 +178,8 @@
         {@render placeholder('aspect-[4/3] w-full')}
         {@render controls()}
       {:else}
-        <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[3fr_2fr]">
-          <div class="flex min-h-0 flex-col gap-3 overflow-y-auto">
+        <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div class="flex min-h-0 flex-col gap-4">
             {#if objects && open}
               <ModelViewer {objects} class="aspect-[4/3] w-full" />
             {:else}
@@ -168,29 +188,32 @@
 
             {#if fabResults.parts?.issues.length}
               <div role="alert" class="alert alert-soft text-xs alert-warning">
-                <ul class="list-disc pl-4">
+                <ul class="list-disc pl-4 wrap-anywhere">
                   {#each fabResults.parts.issues as issue (issue)}<li>{issue}</li>{/each}
                 </ul>
               </div>
             {/if}
+          </div>
 
+          <!-- what the dish is made of and what to do with it first; the run itself last -->
+          <div class="flex min-h-0 flex-col gap-4 overflow-y-auto">
             {#if fabResults.parts}
-              <ul class="list rounded-box border border-base-content/10">
+              <ul class="list shrink-0 rounded-box border border-base-content/10">
                 {#each fabResults.parts.parts as p (p.id)}
                   <li class="list-row items-center py-2">
                     <span
-                      class="size-4 rounded-full border border-base-content/20"
+                      class="size-4 shrink-0 rounded-full border border-base-content/20"
                       style:background={p.color}
                     ></span>
-                    <div class="text-sm">
+                    <div class="list-col-grow text-sm">
                       <div class="font-medium">
                         {p.name}
-                        <span class="text-base-content/50">×{p.instances.length}</span>
-                        {#if p.envelope}<span class="badge badge-ghost badge-xs">
-                            envelope
-                          </span>{/if}
+                        <span class="text-base-content/60">×{p.instances.length}</span>
+                        {#if p.envelope}
+                          <span class="badge badge-ghost badge-sm">envelope</span>
+                        {/if}
                         {#if p.kind === 'layers'}
-                          <span class="badge badge-ghost badge-xs">
+                          <span class="badge badge-ghost badge-sm">
                             {p.layers.length} layer{p.layers.length > 1 ? 's' : ''}
                           </span>
                         {/if}
@@ -210,24 +233,25 @@
                 {/each}
               </ul>
             {/if}
-          </div>
-
-          <div class="flex min-h-0 flex-col gap-3">
-            {@render controls()}
             {#if fabResults.accepted && !running}
-              <button class="btn btn-secondary btn-sm" onclick={openEditor}>
-                <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"></span>
-                Edit dish
-              </button>
-              <button
-                class="btn btn-outline btn-sm"
-                disabled={anyToolAgentBusy()}
-                onclick={() => runAllToolAgents()}
-              >
-                <span class="icon-[hugeicons--wrench-01] text-base" aria-hidden="true"></span>
-                Redesign tools for all parts
-              </button>
+              <div class="flex gap-2">
+                <button class="btn flex-1 btn-primary btn-sm" onclick={openEditor}>
+                  <span class="icon-[hugeicons--cursor-edit-01] text-base" aria-hidden="true"
+                  ></span>
+                  Edit dish
+                </button>
+                <button
+                  class="btn flex-1 btn-sm"
+                  disabled={anyToolAgentBusy()}
+                  onclick={() => runAllToolAgents()}
+                >
+                  <span class="icon-[hugeicons--ai-auto-rotate] text-base" aria-hidden="true"
+                  ></span>
+                  Redesign all tools
+                </button>
+              </div>
             {/if}
+            {@render controls()}
             <AgentLog
               {agent}
               runLabel="Parts run"

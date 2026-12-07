@@ -9,22 +9,30 @@
   }: { agent: AgentState; runLabel: string; codeLabel: string; note?: string } = $props();
 
   let log: HTMLElement | undefined = $state();
+  /** follow new steps only while the reader is at the end; never pull them away from what they read */
+  let following = true;
 
   $effect(() => {
     void agent.steps.length;
-    log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' });
+    if (!log || !following) return;
+    log.scrollTop = log.scrollHeight;
   });
 </script>
 
 {#if agent.status === 'running' || agent.status === 'queued'}
   <div class="flex items-center gap-2 text-xs text-base-content/60">
-    <span class="loading loading-xs loading-dots" aria-hidden="true"></span>
+    <span
+      class={agent.status === 'queued'
+        ? 'icon-[hugeicons--hourglass]'
+        : 'loading loading-xs loading-dots'}
+      aria-hidden="true"
+    ></span>
     {agent.status === 'queued' ? 'Queued…' : agent.phase}
   </div>
 {/if}
 
 {#if agent.cost > 0 || note}
-  <div class="text-xs text-base-content/50">
+  <div class="text-xs text-base-content/60">
     {note}{note && agent.cost > 0 ? ' · ' : ''}{agent.cost > 0 ? `$${agent.cost.toFixed(3)}` : ''}
   </div>
 {/if}
@@ -32,15 +40,21 @@
 {#if agent.error}
   <div role="alert" class="alert alert-soft text-sm alert-error">
     <span class="icon-[hugeicons--alert-circle] text-lg" aria-hidden="true"></span>
-    {agent.error}
+    <span class="wrap-anywhere">{agent.error}</span>
   </div>
 {/if}
 
 {#if agent.summary}
-  <div class="rounded-box bg-base-200 p-3 text-sm whitespace-pre-wrap">{agent.summary}</div>
+  <div class="rounded-box bg-base-200 p-3 text-sm wrap-anywhere whitespace-pre-wrap">
+    {agent.summary}
+  </div>
 {/if}
 
-<ol bind:this={log} class="flex min-h-40 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+<ol
+  bind:this={log}
+  onscroll={() => log && (following = log.scrollHeight - log.scrollTop - log.clientHeight < 48)}
+  class="flex min-h-40 flex-1 flex-col gap-4 overflow-y-auto pr-1 wrap-anywhere"
+>
   {#each agent.steps as step, i (i)}
     <li class="text-sm">
       {#if step.kind === 'model'}
@@ -65,7 +79,7 @@
             ></span>
             {runLabel}
           </div>
-          {#if step.notes}<p class="mt-1 text-xs text-base-content/70">{step.notes}</p>{/if}
+          {#if step.notes}<p class="mt-1 text-xs text-base-content/60">{step.notes}</p>{/if}
           {#if step.kind === 'error'}
             <p class="mt-1 font-mono text-xs whitespace-pre-wrap text-error">{step.text}</p>
           {/if}
@@ -79,17 +93,18 @@
                   src={im.url}
                   alt={im.label}
                   title={im.label}
-                  class="aspect-square w-full rounded object-cover"
+                  class="aspect-square w-full rounded-field object-cover"
                 />
               {/each}
             </div>
           {/if}
           {#if step.code}
-            <details class="collapse-arrow collapse mt-2 bg-base-200 text-xs">
+            <!-- no fill: the run box already has the border (design.md, Containers) -->
+            <details class="collapse-arrow collapse mt-2 text-xs">
               <summary class="collapse-title min-h-0 py-2 text-base-content/60">
                 {codeLabel}
               </summary>
-              <pre class="collapse-content overflow-x-auto font-mono text-[11px]">{step.code}</pre>
+              <pre class="collapse-content overflow-x-auto font-mono text-xs">{step.code}</pre>
             </details>
           {/if}
         </div>
