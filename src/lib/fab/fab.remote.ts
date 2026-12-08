@@ -5,6 +5,7 @@ import * as v from 'valibot';
 import { OPENROUTER_API_KEY } from '$app/env/private';
 import { command } from '$app/server';
 
+import { cliBackend, cliStep } from './cli-backend.server.ts';
 import { editSystemPrompt, partsSystemPrompt, toolsSystemPrompt } from './prompts.server.ts';
 
 const FAB_MODEL = 'moonshotai/kimi-k3.1-pro';
@@ -128,6 +129,7 @@ function toFileParts(messages: unknown[]): ModelMessage[] {
 }
 
 export const fabAgentStep = command(stepSchema, async ({ stage, mode, messages }) => {
+  if (cliBackend) return cliStep(stage, mode, SYSTEM[stage](mode), TOOLS[stage], messages as never);
   const started = Date.now();
   const result = await generateText({
     model: openrouter(FAB_MODEL, { usage: { include: true } }),
@@ -194,6 +196,8 @@ function renderPrompt(parts: string, brief?: string) {
 }
 
 export const renderPrototype = command(renderSchema, async ({ cad, parts, brief }) => {
+  if (cliBackend)
+    throw new Error('Prototype render needs an image model; it is off with FAB_BACKEND.');
   const started = Date.now();
   const images = cad.map((url) => {
     const [, mediaType, data] = url.match(/^data:(image\/[a-z+]+);base64,(.*)$/)!;

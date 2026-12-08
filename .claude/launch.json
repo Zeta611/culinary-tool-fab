@@ -6,6 +6,24 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "--", "--port", "5173"],
       "port": 5173
+    },
+    {
+      "name": "dev-codex",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "FAB_BACKEND=codex",
+        "FAB_NO_WATCH=1",
+        "FAB_CLI_EFFORT=medium",
+        "FAB_STEP_LOG=eval/steps.jsonl",
+        "npm",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5179",
+        "--strictPort"
+      ],
+      "port": 5179
     }
   ]
 }

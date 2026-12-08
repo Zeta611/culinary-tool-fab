@@ -25,7 +25,13 @@
   import TextInputNode from '#lib/components/TextInputNode.svelte';
   import { hasInputs, isGeneratingImagePreview, store } from '#lib/core.svelte.ts';
   import { editor } from '#lib/fab/editor.svelte.ts';
-  import { acceptPartsScript, buildToolsFromSpecs, fab, fabResults } from '#lib/fab/fab.svelte.ts';
+  import {
+    acceptPartsScript,
+    buildToolsFromSpecs,
+    fab,
+    fabResults,
+    runPartsAgent
+  } from '#lib/fab/fab.svelte.ts';
   import { setGraphContext } from '#lib/graph-context.ts';
 
   const nodeTypes = {
@@ -203,7 +209,15 @@
   // dev-only handle for driving the flow from the console / tests
   if (import.meta.env.DEV)
     Object.assign(globalThis, {
-      __culinary: { store, fab, fabResults, editor, acceptPartsScript, buildToolsFromSpecs }
+      __culinary: {
+        store,
+        fab,
+        fabResults,
+        editor,
+        acceptPartsScript,
+        buildToolsFromSpecs,
+        runPartsAgent
+      }
     });
 
   setGraphContext({
