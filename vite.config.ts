@@ -5,6 +5,8 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  // FAB_NO_WATCH: long agent runs in dev (eval) must not reload on file-sync events
+  server: process.env.FAB_NO_WATCH ? { watch: null } : {},
   plugins: [
     enhancedImages(),
     tailwindcss(),

@@ -1,0 +1,52 @@
+[
+  {
+    "id": "chrysanthemum",
+    "material": "nerikiri",
+    "text": "Nerikiri chrysanthemum wagashi: a pale yellow bean-paste flower about 5 cm across with layered petals, on a small leaf."
+  },
+  {
+    "id": "sakura-shortbread",
+    "material": "cookie dough",
+    "text": "Stamped shortbread cookie shaped like a cherry blossom, 6 cm across, with an embossed petal-vein relief on top."
+  },
+  {
+    "id": "koi-pond",
+    "material": "agar",
+    "text": "Clear agar jelly dome 7 cm across with two small orange nerikiri koi and a green lily pad suspended inside."
+  },
+  {
+    "id": "maple-topper",
+    "material": "fondant",
+    "text": "Fondant cake topper: three overlapping maple leaves in red, orange and yellow, each about 4 cm, lying on a white fondant disc."
+  },
+  {
+    "id": "snowflake-cookie",
+    "material": "royal icing",
+    "text": "Round sugar cookie 8 cm across with a white royal-icing snowflake pattern stenciled on top."
+  },
+  {
+    "id": "seashell-bonbon",
+    "material": "chocolate",
+    "text": "Dark chocolate bonbon shaped like a scallop seashell, 3.5 cm wide, with a ridged top."
+  },
+  {
+    "id": "momiji-yokan",
+    "material": "agar",
+    "text": "Square yokan-style agar jelly block, 5 cm, with a red maple-leaf shape set into the top layer."
+  },
+  {
+    "id": "rainbow-hexagon",
+    "material": "agar + fondant",
+    "text": "Layered jelly cake of five coloured agar layers in a 6 cm hexagon, with a white fondant star on top."
+  },
+  {
+    "id": "mooncake",
+    "material": "cookie dough",
+    "text": "Round mooncake 6 cm across and 3 cm tall, with a raised floral pattern and border pressed into the top."
+  },
+  {
+    "id": "rabbit",
+    "material": "nerikiri",
+    "text": "Small white nerikiri rabbit sitting upright, 4 cm long, with pink ears and red eyes."
+  }
+]
