@@ -1,8 +1,9 @@
-import json, statistics as st
+import json, os, statistics as st
 from collections import Counter
 from datetime import datetime
-runs = json.load(open('runs.json'))
-steps = [json.loads(l) for l in open('steps.jsonl') if l.strip()]
+HERE = os.path.dirname(os.path.abspath(__file__))
+runs = json.load(open(os.path.join(HERE, 'runs.json')))
+steps = [json.loads(l) for l in open(os.path.join(HERE, 'steps.jsonl')) if l.strip()]
 for s in steps:
     s['end'] = datetime.fromisoformat(s['t'].replace('Z', '+00:00')).timestamp() * 1000
 for r in runs:
@@ -29,6 +30,6 @@ for mode in ['full', '2.5d']:
         parts_sec_median=st.median(r['partsSec'] for r in rs),
         calls_mean=st.mean(r['calls'] for r in rs), tokens_median=st.median(r['tokens'] for r in rs),
         tokens_total=sum(r['tokens'] for r in rs))
-json.dump({'by_mode': out, 'runs': runs}, open('summary.json', 'w'), indent=1)
+json.dump({'by_mode': out, 'runs': runs}, open(os.path.join(HERE, 'summary.json'), 'w'), indent=1)
 print(json.dumps(out, indent=1))
 for r in runs: print(r['mode'], r['id'], r['parts'], r['runs'], len(r['kinds']), round(r['wall']), r['calls'], r['tokens'])
